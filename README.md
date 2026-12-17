@@ -17,3 +17,8 @@ Notes:
 - NVIDIA GPU metrics require the NVIDIA driver utility nvidia-smi to be installed and discoverable.
 - CPU temperature is not included in this step because sensor availability varies by motherboard and requires a separate Windows sensor provider.
 - This update has not been compiled in this environment. GitHub Actions must validate it.
+
+
+## Branding update
+
+The UI uses the ICC navy / cyan / electric-blue / purple palette, embedded logo artwork, and SVG navigation icons. Windows builds embed `assets/icc.ico` as the executable icon. Gaming Mode and Internet Speed Test remain deferred.
