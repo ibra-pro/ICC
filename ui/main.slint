@@ -1,0 +1,217 @@
+import { Button, CheckBox, ComboBox } from "std-widgets.slint";
+
+component MetricCard inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    in property <string> detail;
+    in property <color> accent: #62d6c5;
+    in property <color> card-bg;
+    in property <color> main-text;
+    in property <color> muted-text;
+    background: card-bg;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: root.border-color;
+    min-height: 112px;
+    VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        Text { text: caption; color: root.muted-text; font-size: 13px; }
+        Text { text: value; color: root.main-text; font-size: 27px; font-weight: 700; }
+        Text { text: detail; color: accent; font-size: 11px; }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> caption;
+    in property <string> glyph;
+    in property <bool> selected: false;
+    in property <color> selected-bg;
+    in property <color> accent;
+    in property <color> main-text;
+    in property <color> muted-text;
+    callback clicked();
+    height: 42px;
+    border-radius: 8px;
+    background: selected ? selected-bg : #00000000;
+    TouchArea { clicked => { root.clicked(); } }
+    HorizontalLayout {
+        padding-left: 12px;
+        spacing: 12px;
+        Text { text: glyph; color: selected ? root.accent : root.muted-text; font-size: 16px; vertical-alignment: center; }
+        Text { text: caption; color: selected ? root.main-text : root.muted-text; font-size: 13px; vertical-alignment: center; }
+    }
+}
+
+export component MainWindow inherits Window {
+    title: "ICC — Control Center";
+    width: 1120px;
+    height: 760px;
+    min-width: 900px;
+    min-height: 640px;
+    background: window-bg;
+
+    in-out property <bool> dark-mode: true;
+    in-out property <string> current-page: "Overview";
+    in-out property <string> language: "English";
+    in-out property <string> status-text: "Ready";
+    callback navigate(string);
+    callback theme-changed(bool);
+    callback language-changed(string);
+    callback start-speed-test();
+
+    property <color> window-bg: dark-mode ? #11151b : #f3f5f8;
+    property <color> panel-bg: dark-mode ? #191f28 : #ffffff;
+    property <color> nav-bg: dark-mode ? #151a21 : #e9edf2;
+    property <color> nav-selected: dark-mode ? #263b3c : #d9eeea;
+    property <color> border-color: dark-mode ? #2a333e : #dce2e9;
+    property <color> main-text: dark-mode ? #f2f5f7 : #17212b;
+    property <color> muted-text: dark-mode ? #9aa7b5 : #667482;
+    property <color> accent: #62d6c5;
+
+    Rectangle {
+        background: window-bg;
+        HorizontalLayout {
+            spacing: 0px;
+            Rectangle {
+                width: 218px;
+                background: nav-bg;
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        Rectangle {
+                            width: 36px; height: 36px; border-radius: 10px;
+                            background: #244b49;
+                            Text { text: "ICC"; color: #ffffff; font-size: 14px; font-weight: 800; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                        VerticalLayout {
+                            spacing: 1px;
+                            Text { text: "ICC"; color: main-text; font-size: 20px; font-weight: 800; }
+                            Text { text: "CONTROL CENTER"; color: muted-text; font-size: 9px; }
+                        }
+                    }
+                    Rectangle { height: 14px; background: #00000000; }
+                    Text { text: "WORKSPACE"; color: muted-text; font-size: 9px; }
+                    NavItem { caption: "Overview"; glyph: "◈"; selected: current-page == "Overview"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Overview"); } }
+                    NavItem { caption: "Hardware"; glyph: "▦"; selected: current-page == "Hardware"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Hardware"); } }
+                    NavItem { caption: "Devices & Battery"; glyph: "▣"; selected: current-page == "Devices"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Devices"); } }
+                    NavItem { caption: "Cleaner"; glyph: "✧"; selected: current-page == "Cleaner"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Cleaner"); } }
+                    NavItem { caption: "Gaming Mode"; glyph: "▰"; selected: current-page == "Gaming"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Gaming"); } }
+                    NavItem { caption: "Internet Speed Test"; glyph: "⌁"; selected: current-page == "Speed Test"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Speed Test"); } }
+                    Rectangle { height: 10px; background: #00000000; }
+                    Text { text: "PREFERENCES"; color: muted-text; font-size: 9px; }
+                    NavItem { caption: "Settings"; glyph: "⚙"; selected: current-page == "Settings"; selected-bg: nav-selected; accent: root.accent; main-text: root.main-text; muted-text: root.muted-text; clicked => { root.navigate("Settings"); } }
+                    Rectangle { height: 100%; background: #00000000; }
+                    Rectangle {
+                        background: panel-bg; border-radius: 10px; border-width: 1px; border-color: border-color;
+                        height: 64px;
+                        VerticalLayout {
+                            padding: 10px; spacing: 3px;
+                            Text { text: "BACKGROUND STATUS"; color: muted-text; font-size: 8px; }
+                            Text { text: "● " + status-text; color: accent; font-size: 11px; }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                background: window-bg;
+                VerticalLayout {
+                    padding: 26px;
+                    spacing: 18px;
+                    HorizontalLayout {
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text { text: current-page; color: main-text; font-size: 26px; font-weight: 700; }
+                            Text { text: "Your PC at a glance"; color: muted-text; font-size: 12px; }
+                        }
+                        Rectangle { width: 100%; background: #00000000; }
+                        Button { text: dark-mode ? "☼  Light mode" : "☾  Dark mode"; clicked => { root.theme-changed(!root.dark-mode); } }
+                        ComboBox {
+                            model: ["English", "العربية"];
+                            current-value: language == "Arabic" ? "العربية" : "English";
+                            selected(value) => { root.language-changed(value == "العربية" ? "Arabic" : "English"); }
+                        }
+                    }
+                    if current-page == "Overview" : VerticalLayout {
+                        spacing: 14px;
+                        Text { text: "SYSTEM OVERVIEW"; color: muted-text; font-size: 10px; }
+                        GridLayout {
+                            columns: 2;
+                            spacing: 12px;
+                            MetricCard { caption: "CPU USAGE"; value: "—"; detail: "Waiting for hardware provider"; card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text; }
+                            MetricCard { caption: "GPU USAGE"; value: "—"; detail: "Waiting for hardware provider"; accent: #8b9df5; }
+                            MetricCard { caption: "MEMORY"; value: "—"; detail: "Live RAM readings not connected"; accent: #e7b86b; card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text; }
+                            MetricCard { caption: "GPU TEMPERATURE"; value: "—"; detail: "Sensor provider not connected"; accent: #e58c85; card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text; }
+                        }
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px; border-color: border-color;
+                            min-height: 132px;
+                            VerticalLayout {
+                                padding: 16px; spacing: 10px;
+                                Text { text: "WIRELESS DEVICES"; color: main-text; font-size: 14px; font-weight: 600; }
+                                HorizontalLayout {
+                                    Text { text: "Mouse  ·  Keyboard"; color: muted-text; font-size: 12px; }
+                                    Rectangle { width: 100%; background: #00000000; }
+                                    Text { text: "Battery readings will appear here"; color: muted-text; font-size: 11px; }
+                                }
+                            }
+                        }
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px; border-color: border-color;
+                            min-height: 105px;
+                            VerticalLayout {
+                                padding: 16px; spacing: 8px;
+                                Text { text: "INTERNET"; color: main-text; font-size: 14px; font-weight: 600; }
+                                HorizontalLayout {
+                                    Text { text: "Download  — Mbps     Upload  — Mbps     Ping  — ms"; color: muted-text; font-size: 12px; }
+                                    Rectangle { width: 100%; background: #00000000; }
+                                    Button { text: "Open Speed Test"; clicked => { root.navigate("Speed Test"); } }
+                                }
+                            }
+                        }
+                    }
+                    if current-page == "Speed Test" : VerticalLayout {
+                        spacing: 14px;
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px; border-color: border-color;
+                            min-height: 330px;
+                            VerticalLayout {
+                                padding: 22px; spacing: 14px;
+                                Text { text: "INTERNET SPEED TEST"; color: muted-text; font-size: 10px; }
+                                Text { text: "Measure your connection"; color: main-text; font-size: 22px; font-weight: 700; }
+                                Text { text: "Choose a trusted compatible server before running a test. Testing uses your internet connection and is never automatic."; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                                Text { text: "Server URL"; color: main-text; font-size: 12px; }
+                                TextInput { text: "https://"; }
+                                HorizontalLayout {
+                                    MetricCard { caption: "DOWNLOAD"; value: "— Mbps"; detail: "Not tested"; card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text; }
+                                    MetricCard { caption: "UPLOAD"; value: "— Mbps"; detail: "Not tested"; card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text; }
+                                    MetricCard { caption: "PING / JITTER"; value: "— / — ms"; detail: "Not tested"; card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text; }
+                                }
+                                Button { text: "Start speed test"; clicked => { root.start-speed-test(); } }
+                            }
+                        }
+                    }
+                    if current-page != "Overview" && current-page != "Speed Test" : VerticalLayout {
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px; border-color: border-color;
+                            min-height: 260px;
+                            VerticalLayout {
+                                padding: 22px; spacing: 10px;
+                                Text { text: current-page + " module"; color: main-text; font-size: 20px; font-weight: 700; }
+                                Text { text: "This section is scaffolded. Hardware providers and safe Windows actions will be connected in the next development steps."; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                    Rectangle { height: 100%; background: #00000000; }
+                    HorizontalLayout {
+                        Text { text: "ICC  ·  v0.1.0-dev"; color: muted-text; font-size: 10px; }
+                        Rectangle { width: 100%; background: #00000000; }
+                        Text { text: "Open-source  ·  GPL-3.0-or-later"; color: muted-text; font-size: 10px; }
+                    }
+                }
+            }
+        }
+    }
+}
