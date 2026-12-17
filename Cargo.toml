@@ -1,0 +1,28 @@
+[package]
+name = "icc"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+description = "ICC — lightweight open-source Windows system companion"
+build = "build.rs"
+
+[dependencies]
+slint = "1.13"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls"] }
+
+[build-dependencies]
+slint-build = "1.13"
+
+[target.'cfg(windows)'.dependencies]
+batteryhub = { path = "vendor/batteryhub" }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[profile.dev]
+debug = 1
