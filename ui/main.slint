@@ -80,6 +80,12 @@ export component MainWindow inherits Window {
     in-out property <string> memory-detail: "Reading system memory";
     in-out property <string> gpu-temp-value: "—";
     in-out property <string> gpu-temp-detail: "Checking temperature sensor";
+    in-out property <string> hardware-info: "Collecting hardware information...";
+    in-out property <string> devices-info: "Scanning supported wireless devices...";
+    in-out property <string> cleaner-info: "Scan your user temporary folder. No files are deleted until you confirm.";
+    in-out property <bool> cleaner-ready: false;
+    callback scan-cleaner();
+    callback run-cleaner();
 
     callback navigate(string);
     callback theme-changed(bool);
@@ -139,42 +145,42 @@ export component MainWindow inherits Window {
                     Text { text: "WORKSPACE"; color: muted-text; font-size: 9px; }
 
                     NavItem {
-                        caption: "Overview"; glyph: "◈";
+                        caption: "Overview"; glyph: "OV";
                         selected: current-page == "Overview";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Overview"); }
                     }
                     NavItem {
-                        caption: "Hardware"; glyph: "▦";
+                        caption: "Hardware"; glyph: "HW";
                         selected: current-page == "Hardware";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Hardware"); }
                     }
                     NavItem {
-                        caption: "Devices & Battery"; glyph: "▣";
+                        caption: "Devices & Battery"; glyph: "DV";
                         selected: current-page == "Devices";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Devices"); }
                     }
                     NavItem {
-                        caption: "Cleaner"; glyph: "✧";
+                        caption: "Cleaner"; glyph: "CL";
                         selected: current-page == "Cleaner";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Cleaner"); }
                     }
                     NavItem {
-                        caption: "Gaming Mode"; glyph: "▰";
+                        caption: "Gaming Mode"; glyph: "GM";
                         selected: current-page == "Gaming";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Gaming"); }
                     }
                     NavItem {
-                        caption: "Internet Speed Test"; glyph: "⌁";
+                        caption: "Internet Speed Test"; glyph: "NET";
                         selected: current-page == "Speed Test";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
@@ -185,7 +191,7 @@ export component MainWindow inherits Window {
                     Text { text: "PREFERENCES"; color: muted-text; font-size: 9px; }
 
                     NavItem {
-                        caption: "Settings"; glyph: "⚙";
+                        caption: "Settings"; glyph: "SET";
                         selected: current-page == "Settings";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
@@ -341,72 +347,75 @@ export component MainWindow inherits Window {
                         }
                     }
 
-                    if current-page == "Speed Test" : VerticalLayout {
-                        spacing: 14px;
-
+                    if current-page == "Hardware" : VerticalLayout {
                         Rectangle {
-                            background: panel-bg;
-                            border-radius: 12px;
-                            border-width: 1px;
-                            border-color: root.ui-border-color;
-                            min-height: 330px;
-
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; min-height: 300px;
                             VerticalLayout {
-                                padding: 22px;
-                                spacing: 14px;
-
-                                Text { text: "INTERNET SPEED TEST"; color: muted-text; font-size: 10px; }
-                                Text { text: "Measure your connection"; color: main-text; font-size: 22px; font-weight: 700; }
-                                Text {
-                                    text: "Choose a trusted compatible server before running a test. Testing uses your internet connection and is never automatic.";
-                                    color: muted-text;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
-                                }
-                                Text { text: "Server URL"; color: main-text; font-size: 12px; }
-                                LineEdit { text: "https://"; }
-
-                                HorizontalLayout {
-                                    MetricCard {
-                                        caption: "DOWNLOAD"; value: "— Mbps"; detail: "Not tested";
-                                        card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text;
-                                        card-border-color: root.ui-border-color;
-                                    }
-                                    MetricCard {
-                                        caption: "UPLOAD"; value: "— Mbps"; detail: "Not tested";
-                                        card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text;
-                                        card-border-color: root.ui-border-color;
-                                    }
-                                    MetricCard {
-                                        caption: "PING / JITTER"; value: "— / — ms"; detail: "Not tested";
-                                        card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text;
-                                        card-border-color: root.ui-border-color;
-                                    }
-                                }
-
-                                Button { text: "Start speed test"; clicked => { root.start-speed-test(); } }
+                                padding: 22px; spacing: 12px;
+                                Text { text: "LIVE HARDWARE STATUS"; color: main-text; font-size: 17px; font-weight: 700; }
+                                Text { text: root.hardware-info; color: muted-text; font-size: 13px; wrap: word-wrap; }
                             }
                         }
                     }
-
-                    if current-page != "Overview" && current-page != "Speed Test" : VerticalLayout {
+                    if current-page == "Devices" : VerticalLayout {
                         Rectangle {
-                            background: panel-bg;
-                            border-radius: 12px;
-                            border-width: 1px;
-                            border-color: root.ui-border-color;
-                            min-height: 260px;
-
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; min-height: 300px;
                             VerticalLayout {
-                                padding: 22px;
-                                spacing: 10px;
-                                Text { text: current-page + " module"; color: main-text; font-size: 20px; font-weight: 700; }
-                                Text {
-                                    text: "This section is scaffolded. Hardware providers and safe Windows actions will be connected in the next development steps.";
-                                    color: muted-text;
-                                    font-size: 12px;
-                                    wrap: word-wrap;
+                                padding: 22px; spacing: 12px;
+                                Text { text: "WIRELESS DEVICES & BATTERY"; color: main-text; font-size: 17px; font-weight: 700; }
+                                Text { text: root.devices-info; color: muted-text; font-size: 13px; wrap: word-wrap; }
+                                Button { text: "Refresh devices"; clicked => { root.navigate("Refresh Devices"); } }
+                            }
+                        }
+                    }
+                    if current-page == "Cleaner" : VerticalLayout {
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; min-height: 300px;
+                            VerticalLayout {
+                                padding: 22px; spacing: 14px;
+                                Text { text: "SAFE TEMP CLEANER"; color: main-text; font-size: 17px; font-weight: 700; }
+                                Text { text: "Scans only the current user's TEMP folder. Locked files and symbolic links are skipped. Windows folders, browser profiles and personal documents are not touched."; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                                Text { text: root.cleaner-info; color: accent; font-size: 13px; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    Button { text: "Scan"; clicked => { root.scan-cleaner(); } }
+                                    Button { text: "Clean scanned location"; enabled: root.cleaner-ready; clicked => { root.run-cleaner(); } }
                                 }
+                            }
+                        }
+                    }
+                    if current-page == "Gaming" : VerticalLayout {
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; min-height: 180px;
+                            VerticalLayout {
+                                padding: 22px; spacing: 10px;
+                                Text { text: "GAMING MODE"; color: main-text; font-size: 20px; font-weight: 700; }
+                                Text { text: "Deferred as requested. No system changes are made by this section."; color: muted-text; font-size: 12px; }
+                            }
+                        }
+                    }
+                    if current-page == "Settings" : VerticalLayout {
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; min-height: 180px;
+                            VerticalLayout {
+                                padding: 22px; spacing: 10px;
+                                Text { text: "APPLICATION SETTINGS"; color: main-text; font-size: 20px; font-weight: 700; }
+                                Text { text: "Theme and language controls are available above. More preferences will be added in later releases."; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                            }
+                        }
+                    }
+                    if current-page == "Speed Test" : VerticalLayout {
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; min-height: 180px;
+                            VerticalLayout {
+                                padding: 22px; spacing: 10px;
+                                Text { text: "INTERNET SPEED TEST"; color: main-text; font-size: 20px; font-weight: 700; }
+                                Text { text: "Deferred as requested."; color: muted-text; font-size: 12px; }
                             }
                         }
                     }
