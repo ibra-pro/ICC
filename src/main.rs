@@ -113,8 +113,11 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             } else { "No supported GPU telemetry provider detected".into() };
             let temp = s.gpu_temperature_c.map(|v| format!("{v:.0}°C")).unwrap_or_else(|| "—".into());
-            let temp_detail = if s.gpu_temperature_c.is_some() { "GPU temperature".into() } else { "GPU temperature sensor unavailable".into() };
-            let hardware = format!(
+let temp_detail: String = if s.gpu_temperature_c.is_some() {
+    "GPU temperature".to_string()
+} else {
+    "GPU temperature sensor unavailable".to_string()
+};            let hardware = format!(
                 "CPU usage: {cpu}\nMemory: {mem} ({mem_detail})\nGPU usage: {gpu}\n{gpu_detail}\nGPU temperature: {temp}\n{temp_detail}"
             );
             let weak = monitor_ui.clone();
