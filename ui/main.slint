@@ -8,12 +8,13 @@ component MetricCard inherits Rectangle {
     in property <color> card-bg: #191f28;
     in property <color> main-text: #f2f5f7;
     in property <color> muted-text: #9aa7b5;
+    in property <color> card-border-color: #2a333e;
 
     background: card-bg;
     border-radius: 12px;
     border-width: 1px;
-border-color: #2a333e;
-min-height: 112px;
+border-color: card-border-color;
+    min-height: 112px;
 
     VerticalLayout {
         padding: 16px;
@@ -65,8 +66,6 @@ export component MainWindow inherits Window {
     title: "ICC — Control Center";
     width: 1120px;
     height: 760px;
-    min-width: 900px;
-    min-height: 640px;
     background: window-bg;
 
     in-out property <bool> dark-mode: true;
@@ -83,7 +82,7 @@ export component MainWindow inherits Window {
     property <color> panel-bg: dark-mode ? #191f28 : #ffffff;
     property <color> nav-bg: dark-mode ? #151a21 : #e9edf2;
     property <color> nav-selected: dark-mode ? #263b3c : #d9eeea;
-    property <color> border-color: dark-mode ? #2a333e : #dce2e9;
+    property <color> ui-border-color: dark-mode ? #2a333e : #dce2e9;
     property <color> main-text: dark-mode ? #f2f5f7 : #17212b;
     property <color> muted-text: dark-mode ? #9aa7b5 : #667482;
     property <color> accent: #62d6c5;
@@ -191,7 +190,7 @@ export component MainWindow inherits Window {
                         background: panel-bg;
                         border-radius: 10px;
                         border-width: 1px;
-                        border-color: border-color;
+                        border-color: root.ui-border-color;
                         height: 64px;
 
                         VerticalLayout {
@@ -252,7 +251,7 @@ export component MainWindow inherits Window {
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
-                                    border-color: root.border-color;
+                                    card-border-color: root.ui-border-color;
                                 }
 
                                 MetricCard {
@@ -262,7 +261,7 @@ export component MainWindow inherits Window {
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
-                                    border-color: root.border-color;
+                                    card-border-color: root.ui-border-color;
                                 }
                             }
 
@@ -276,7 +275,7 @@ export component MainWindow inherits Window {
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
-                                    border-color: root.border-color;
+                                    card-border-color: root.ui-border-color;
                                 }
 
                                 MetricCard {
@@ -286,7 +285,7 @@ export component MainWindow inherits Window {
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
-                                    border-color: root.border-color;
+                                    card-border-color: root.ui-border-color;
                                 }
                             }
                         }
@@ -295,7 +294,7 @@ export component MainWindow inherits Window {
                             background: panel-bg;
                             border-radius: 12px;
                             border-width: 1px;
-                            border-color: border-color;
+                            border-color: root.ui-border-color;
                             min-height: 132px;
 
                             VerticalLayout {
@@ -316,7 +315,7 @@ export component MainWindow inherits Window {
                             background: panel-bg;
                             border-radius: 12px;
                             border-width: 1px;
-                            border-color: border-color;
+                            border-color: root.ui-border-color;
                             min-height: 105px;
 
                             VerticalLayout {
@@ -341,7 +340,7 @@ export component MainWindow inherits Window {
                             background: panel-bg;
                             border-radius: 12px;
                             border-width: 1px;
-                            border-color: border-color;
+                            border-color: root.ui-border-color;
                             min-height: 330px;
 
                             VerticalLayout {
@@ -363,17 +362,17 @@ export component MainWindow inherits Window {
                                     MetricCard {
                                         caption: "DOWNLOAD"; value: "— Mbps"; detail: "Not tested";
                                         card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text;
-                                        border-color: root.border-color;
+                                        card-border-color: root.ui-border-color;
                                     }
                                     MetricCard {
                                         caption: "UPLOAD"; value: "— Mbps"; detail: "Not tested";
                                         card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text;
-                                        border-color: root.border-color;
+                                        card-border-color: root.ui-border-color;
                                     }
                                     MetricCard {
                                         caption: "PING / JITTER"; value: "— / — ms"; detail: "Not tested";
                                         card-bg: root.panel-bg; main-text: root.main-text; muted-text: root.muted-text;
-                                        border-color: root.border-color;
+                                        card-border-color: root.ui-border-color;
                                     }
                                 }
 
@@ -387,7 +386,7 @@ export component MainWindow inherits Window {
                             background: panel-bg;
                             border-radius: 12px;
                             border-width: 1px;
-                            border-color: border-color;
+                            border-color: root.ui-border-color;
                             min-height: 260px;
 
                             VerticalLayout {
