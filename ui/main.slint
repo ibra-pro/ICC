@@ -71,7 +71,15 @@ export component MainWindow inherits Window {
     in-out property <bool> dark-mode: true;
     in-out property <string> current-page: "Overview";
     in-out property <string> language: "English";
-    in-out property <string> status-text: "Ready";
+    in-out property <string> status-text: "Monitoring";
+    in-out property <string> cpu-value: "—";
+    in-out property <string> cpu-detail: "Starting hardware monitor";
+    in-out property <string> gpu-value: "—";
+    in-out property <string> gpu-detail: "Detecting NVIDIA telemetry";
+    in-out property <string> memory-value: "—";
+    in-out property <string> memory-detail: "Reading system memory";
+    in-out property <string> gpu-temp-value: "—";
+    in-out property <string> gpu-temp-detail: "Checking temperature sensor";
 
     callback navigate(string);
     callback theme-changed(bool);
@@ -246,8 +254,8 @@ export component MainWindow inherits Window {
 
                                 MetricCard {
                                     caption: "CPU USAGE";
-                                    value: "—";
-                                    detail: "Waiting for hardware provider";
+                                    value: root.cpu-value;
+                                    detail: root.cpu-detail;
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
@@ -256,8 +264,8 @@ export component MainWindow inherits Window {
 
                                 MetricCard {
                                     caption: "GPU USAGE";
-                                    value: "—";
-                                    detail: "Waiting for hardware provider";
+                                    value: root.gpu-value;
+                                    detail: root.gpu-detail;
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
@@ -270,8 +278,8 @@ export component MainWindow inherits Window {
 
                                 MetricCard {
                                     caption: "MEMORY";
-                                    value: "—";
-                                    detail: "Live RAM readings not connected";
+                                    value: root.memory-value;
+                                    detail: root.memory-detail;
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
@@ -280,8 +288,8 @@ export component MainWindow inherits Window {
 
                                 MetricCard {
                                     caption: "GPU TEMPERATURE";
-                                    value: "—";
-                                    detail: "Sensor provider not connected";
+                                    value: root.gpu-temp-value;
+                                    detail: root.gpu-temp-detail;
                                     card-bg: root.panel-bg;
                                     main-text: root.main-text;
                                     muted-text: root.muted-text;
