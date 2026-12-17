@@ -4,7 +4,7 @@ component MetricCard inherits Rectangle {
     in property <string> caption;
     in property <string> value;
     in property <string> detail;
-    in property <color> accent: #62d6c5;
+    in property <color> accent: #35d9ff;
     in property <color> card-bg: #191f28;
     in property <color> main-text: #f2f5f7;
     in property <color> muted-text: #9aa7b5;
@@ -28,7 +28,8 @@ border-color: card-border-color;
 
 component NavItem inherits Rectangle {
     in property <string> caption;
-    in property <string> glyph;
+    in property <image> icon-image;
+    in property <image> active-icon-image;
     in property <bool> selected: false;
     in property <color> selected-bg;
     in property <color> accent;
@@ -46,10 +47,11 @@ component NavItem inherits Rectangle {
         padding-left: 12px;
         spacing: 12px;
 
-        Text {
-            text: glyph;
-            color: selected ? root.accent : root.muted-text;
-            font-size: 16px;
+        Image {
+            source: selected ? root.active-icon-image : root.icon-image;
+            width: 20px;
+            height: 20px;
+            image-fit: contain;
             vertical-alignment: center;
         }
 
@@ -92,14 +94,14 @@ export component MainWindow inherits Window {
     callback language-changed(string);
     callback start-speed-test();
 
-    property <color> window-bg: dark-mode ? #11151b : #f3f5f8;
-    property <color> panel-bg: dark-mode ? #191f28 : #ffffff;
-    property <color> nav-bg: dark-mode ? #151a21 : #e9edf2;
-    property <color> nav-selected: dark-mode ? #263b3c : #d9eeea;
-    property <color> ui-border-color: dark-mode ? #2a333e : #dce2e9;
-    property <color> main-text: dark-mode ? #f2f5f7 : #17212b;
-    property <color> muted-text: dark-mode ? #9aa7b5 : #667482;
-    property <color> accent: #62d6c5;
+    property <color> window-bg: dark-mode ? #080d1c : #f3f5fb;
+    property <color> panel-bg: dark-mode ? #10182f : #ffffff;
+    property <color> nav-bg: dark-mode ? #0b1224 : #e9edf5;
+    property <color> nav-selected: dark-mode ? #172b49 : #dcecff;
+    property <color> ui-border-color: dark-mode ? #26385b : #d8e1f0;
+    property <color> main-text: dark-mode ? #f4f7ff : #172033;
+    property <color> muted-text: dark-mode ? #a7b4ca : #66748d;
+    property <color> accent: #35d9ff;
 
     Rectangle {
         background: window-bg;
@@ -118,20 +120,11 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         spacing: 10px;
 
-                        Rectangle {
-                            width: 36px;
-                            height: 36px;
-                            border-radius: 10px;
-                            background: #244b49;
-
-                            Text {
-                                text: "ICC";
-                                color: #ffffff;
-                                font-size: 14px;
-                                font-weight: 800;
-                                horizontal-alignment: center;
-                                vertical-alignment: center;
-                            }
+                        Image {
+                            source: @image-url("../assets/icc-logo.png");
+                            width: 42px;
+                            height: 42px;
+                            image-fit: contain;
                         }
 
                         VerticalLayout {
@@ -145,42 +138,42 @@ export component MainWindow inherits Window {
                     Text { text: "WORKSPACE"; color: muted-text; font-size: 9px; }
 
                     NavItem {
-                        caption: "Overview"; glyph: "OV";
+                        caption: "Overview"; icon-image: @image-url("../assets/icons/overview.svg"); active-icon-image: @image-url("../assets/icons/overview-active.svg");
                         selected: current-page == "Overview";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Overview"); }
                     }
                     NavItem {
-                        caption: "Hardware"; glyph: "HW";
+                        caption: "Hardware"; icon-image: @image-url("../assets/icons/hardware.svg"); active-icon-image: @image-url("../assets/icons/hardware-active.svg");
                         selected: current-page == "Hardware";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Hardware"); }
                     }
                     NavItem {
-                        caption: "Devices & Battery"; glyph: "DV";
+                        caption: "Devices & Battery"; icon-image: @image-url("../assets/icons/devices.svg"); active-icon-image: @image-url("../assets/icons/devices-active.svg");
                         selected: current-page == "Devices";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Devices"); }
                     }
                     NavItem {
-                        caption: "Cleaner"; glyph: "CL";
+                        caption: "Cleaner"; icon-image: @image-url("../assets/icons/cleaner.svg"); active-icon-image: @image-url("../assets/icons/cleaner-active.svg");
                         selected: current-page == "Cleaner";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Cleaner"); }
                     }
                     NavItem {
-                        caption: "Gaming Mode"; glyph: "GM";
+                        caption: "Gaming Mode"; icon-image: @image-url("../assets/icons/gaming.svg"); active-icon-image: @image-url("../assets/icons/gaming-active.svg");
                         selected: current-page == "Gaming";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Gaming"); }
                     }
                     NavItem {
-                        caption: "Internet Speed Test"; glyph: "NET";
+                        caption: "Internet Speed Test"; icon-image: @image-url("../assets/icons/speed.svg"); active-icon-image: @image-url("../assets/icons/speed-active.svg");
                         selected: current-page == "Speed Test";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
@@ -191,7 +184,7 @@ export component MainWindow inherits Window {
                     Text { text: "PREFERENCES"; color: muted-text; font-size: 9px; }
 
                     NavItem {
-                        caption: "Settings"; glyph: "SET";
+                        caption: "Settings"; icon-image: @image-url("../assets/icons/settings.svg"); active-icon-image: @image-url("../assets/icons/settings-active.svg");
                         selected: current-page == "Settings";
                         selected-bg: nav-selected; accent: root.accent;
                         main-text: root.main-text; muted-text: root.muted-text;
