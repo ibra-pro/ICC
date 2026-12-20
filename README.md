@@ -33,3 +33,7 @@ The Cleaner now supports explicit selection of these per-user locations:
 - User crash dumps (`%LOCALAPPDATA%\\CrashDumps`)
 
 Run **Scan selected** first, review the reported file count and size, then choose **Clean selected** to delete only the selected locations. Locked files and symbolic links are skipped. Browser profiles, Recycle Bin, Windows Update files, and personal documents are not included.
+
+## Windows notification area (system tray)
+
+On Windows, ICC installs a notification-area icon at startup. Closing the main window hides it instead of exiting. Left-click the tray icon or choose **Open ICC** from its context menu to restore the window. Choose **Exit** from the tray context menu to terminate ICC. The tray icon is removed when ICC exits.

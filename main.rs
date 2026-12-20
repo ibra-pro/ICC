@@ -28,6 +28,27 @@ fn format_bytes(value: Option<u64>) -> String {
     else if bytes as f64 >= MIB { format!("{:.0} MiB", bytes as f64 / MIB) }
     else { format!("{:.0} MiB", bytes as f64 / 1024.0 / 1024.0) }
 }
+// Keep worker-thread data plain and Send. Slint models are created only
+// on the UI thread because ModelRc is not Send.
+fn startup_entries_data() -> Vec<(String, String, bool)> {
+    startup::list()
+        .into_iter()
+        .map(|entry| (entry.name, entry.scope, entry.enabled))
+        .collect()
+}
+
+fn startup_model(entries: Vec<(String, String, bool)>) -> slint::ModelRc<StartupEntry> {
+    let rows = entries
+        .into_iter()
+        .map(|(name, scope, enabled)| StartupEntry {
+            name: name.into(),
+            scope: scope.into(),
+            enabled,
+        })
+        .collect::<Vec<_>>();
+    slint::ModelRc::new(slint::VecModel::from(rows))
+}
+
 fn battery_summary(language: &str) -> String {
     let devices = battery::discover();
     if devices.is_empty() {
@@ -109,6 +130,13 @@ fn hardware_specs(language: &str) -> String {
 
 fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
+
+    // Connect the Slint title-bar callbacks to the native Windows window helpers.
+    ui.on_begin_window_drag(|| titlebar::drag());
+    ui.on_minimize_window(|| titlebar::minimize());
+    ui.on_toggle_maximize_window(|| titlebar::toggle_maximize());
+    ui.on_close_window(|| titlebar::close());
+
     let (saved_dark_mode, saved_language) = load_settings();
     ui.set_dark_mode(saved_dark_mode);
     ui.set_language(saved_language.into());
@@ -117,9 +145,18 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_navigate(move |page| {
         if let Some(ui) = weak.upgrade() {
             if page == "Refresh Devices" {
-                ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
-    ui.set_startup_info(startup::list().into());
+                ui.set_devices_info(if ui.get_language().to_string() == "Arabic" {
+                    "جارٍ فحص الأجهزة في الخلفية...".into()
+                } else { "Refreshing devices in the background...".into() });
                 ui.set_current_page("Devices".into());
+                let weak = ui.as_weak();
+                let _ = thread::Builder::new().name("icc-device-refresh".into()).spawn(move || {
+                    let language = weak.upgrade().map(|w| w.get_language().to_string()).unwrap_or_else(|| "English".into());
+                    let info = battery_summary(&language);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() { ui.set_devices_info(info.into()); }
+                    });
+                });
             } else {
                 ui.set_current_page(page);
             }
@@ -160,16 +197,25 @@ fn main() -> Result<(), slint::PlatformError> {
                 shader_cache: current.get_cleaner_shader_selected(),
                 crash_dumps: current.get_cleaner_dumps_selected(),
             };
-            let report = cleaner::scan_selected(selection);
-            if let Some(ui) = weak.upgrade() {
-                ui.set_cleaner_ready(true);
-                let msg = if ui.get_language().to_string() == "Arabic" {
-                    format!("اكتمل الفحص: {} ملف · {} قابلة للتنظيف · {} تم تجاوزها أو تعذّر فحصها. تم فحص المواقع المؤقتة التي اخترتها فقط.", report.files, cleaner::format_bytes(report.bytes), report.errors)
-                } else {
-                    format!("Scan complete: {} files · {} recoverable · {} skipped/errors. Only the selected user cache locations were scanned.", report.files, cleaner::format_bytes(report.bytes), report.errors)
-                };
-                ui.set_cleaner_info(msg.into());
-            }
+            current.set_cleaner_info(if current.get_language().to_string() == "Arabic" {
+                "جارٍ فحص الملفات في الخلفية...".into()
+            } else { "Scanning in the background...".into() });
+            current.set_cleaner_ready(false);
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-cleaner-scan".into()).spawn(move || {
+                let report = cleaner::scan_selected(selection);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_cleaner_ready(true);
+                        let msg = if ui.get_language().to_string() == "Arabic" {
+                            format!("اكتمل الفحص: {} ملف · {} قابلة للتنظيف · {} تم تجاوزها أو تعذّر فحصها.", report.files, cleaner::format_bytes(report.bytes), report.errors)
+                        } else {
+                            format!("Scan complete: {} files · {} recoverable · {} skipped/errors.", report.files, cleaner::format_bytes(report.bytes), report.errors)
+                        };
+                        ui.set_cleaner_info(msg.into());
+                    }
+                });
+            });
         }
     });
     ui.on_run_cleaner({
@@ -181,45 +227,82 @@ fn main() -> Result<(), slint::PlatformError> {
                 shader_cache: current.get_cleaner_shader_selected(),
                 crash_dumps: current.get_cleaner_dumps_selected(),
             };
-            let report = cleaner::clean_selected(selection);
-            if let Some(ui) = weak.upgrade() {
-                ui.set_cleaner_ready(false);
-                let msg = if ui.get_language().to_string() == "Arabic" {
-                    format!("اكتمل التنظيف: تم حذف {} ملف · {} أخطاء. يتم تجاوز الملفات المقفلة والروابط.", report.deleted, report.errors)
-                } else {
-                    format!("Cleanup complete: {} files deleted · {} encountered errors. Locked files and links are skipped.", report.deleted, report.errors)
-                };
-                ui.set_cleaner_info(msg.into());
-            }
+            current.set_cleaner_info(if current.get_language().to_string() == "Arabic" {
+                "جارٍ التنظيف في الخلفية...".into()
+            } else { "Cleaning in the background...".into() });
+            current.set_cleaner_ready(false);
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-cleaner-run".into()).spawn(move || {
+                let report = cleaner::clean_selected(selection);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        let msg = if ui.get_language().to_string() == "Arabic" {
+                            format!("اكتمل التنظيف: تم حذف {} ملف · {} أخطاء. تم تجاوز الملفات المقفلة.", report.deleted, report.errors)
+                        } else {
+                            format!("Cleanup complete: {} files deleted · {} errors. Locked files were skipped.", report.deleted, report.errors)
+                        };
+                        ui.set_cleaner_ready(false);
+                        ui.set_cleaner_info(msg.into());
+                    }
+                });
+            });
         }
     });
     ui.on_refresh_startup({
         let weak = ui.as_weak();
-        move || { if let Some(ui) = weak.upgrade() { ui.set_startup_info(startup::list().into()); } }
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_startup_status(if ui.get_language().to_string() == "Arabic" { "جارٍ تحديث القائمة...".into() } else { "Refreshing startup entries...".into() });
+            }
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-startup-refresh".into()).spawn(move || {
+                let entries = startup_entries_data();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_startup_entries(startup_model(entries));
+                        ui.set_startup_status(if ui.get_language().to_string() == "Arabic" { "تم تحديث القائمة.".into() } else { "Startup list updated.".into() });
+                    }
+                });
+            });
+        }
     });
     ui.on_set_startup_enabled({
         let weak = ui.as_weak();
-        move |name, enabled| {
-            let result = startup::set_enabled(&name, enabled)
-                .unwrap_or_else(|e| e);
-            if let Some(ui) = weak.upgrade() {
-                let list = startup::list();
-                let lang = ui.get_language().to_string();
-                ui.set_startup_info(format!("{result}\n\n{list}").into());
-            }
+        move |name, scope, enabled| {
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-startup-update".into()).spawn(move || {
+                let result = startup::set_enabled(&name, &scope, enabled);
+                let entries = startup_entries_data();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_startup_entries(startup_model(entries));
+                        let message = match result {
+                            Ok(value) => value,
+                            Err(error) => error,
+                        };
+                        ui.set_startup_status(message.into());
+                    }
+                });
+            });
         }
     });
-    ui.on_begin_window_drag(|| titlebar::drag());
-    ui.on_minimize_window(|| titlebar::minimize());
-    ui.on_toggle_maximize_window(|| titlebar::toggle_maximize());
-    ui.on_close_window(|| titlebar::close());
-
     ui.on_start_speed_test(|| {
         eprintln!("Speed test is deferred in this build.");
     });
 
     ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
-    ui.set_startup_info(startup::list().into());
+    {
+        let weak = ui.as_weak();
+        let _ = thread::Builder::new().name("icc-startup-initial-load".into()).spawn(move || {
+            let entries = startup_entries_data();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_startup_entries(startup_model(entries));
+                    ui.set_startup_status(if ui.get_language().to_string() == "Arabic" { "تم تحميل قائمة بدء التشغيل.".into() } else { "Startup entries loaded.".into() });
+                }
+            });
+        });
+    }
     {
         let weak = ui.as_weak();
         let initial_language = ui.get_language().to_string();
@@ -257,6 +340,11 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = monitor_ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
+                    ui.set_cpu_level(s.cpu_percent.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0);
+                    ui.set_memory_level(match (s.memory_used_bytes, s.memory_total_bytes) {
+                        (Some(used), Some(total)) if total > 0 => (used as f32 / total as f32).clamp(0.0, 1.0),
+                        _ => 0.0,
+                    });
                     ui.set_cpu_value(cpu.clone().into());
                     ui.set_cpu_detail(if ui.get_language().to_string() == "Arabic" { "استخدام المعالج مباشرة".into() } else { "Live CPU usage".into() });
                     ui.set_memory_value(mem.clone().into());

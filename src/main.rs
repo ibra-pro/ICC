@@ -28,6 +28,27 @@ fn format_bytes(value: Option<u64>) -> String {
     else if bytes as f64 >= MIB { format!("{:.0} MiB", bytes as f64 / MIB) }
     else { format!("{:.0} MiB", bytes as f64 / 1024.0 / 1024.0) }
 }
+// Keep worker-thread data plain and Send. Slint models are created only
+// on the UI thread because ModelRc is not Send.
+fn startup_entries_data() -> Vec<(String, String, bool)> {
+    startup::list()
+        .into_iter()
+        .map(|entry| (entry.name, entry.scope, entry.enabled))
+        .collect()
+}
+
+fn startup_model(entries: Vec<(String, String, bool)>) -> slint::ModelRc<StartupEntry> {
+    let rows = entries
+        .into_iter()
+        .map(|(name, scope, enabled)| StartupEntry {
+            name: name.into(),
+            scope: scope.into(),
+            enabled,
+        })
+        .collect::<Vec<_>>();
+    slint::ModelRc::new(slint::VecModel::from(rows))
+}
+
 fn battery_summary(language: &str) -> String {
     let devices = battery::discover();
     if devices.is_empty() {
@@ -108,7 +129,34 @@ fn hardware_specs(language: &str) -> String {
 }
 
 fn main() -> Result<(), slint::PlatformError> {
+    // If ICC is already running (possibly hidden in the notification area),
+    // restore that instance instead of creating a second window/process.
+    if !titlebar::ensure_single_instance() { return Ok(()); }
     let ui = MainWindow::new()?;
+
+    // Connect the Slint title-bar callbacks to the native Windows window helpers.
+    ui.on_begin_window_drag(|| titlebar::drag());
+    ui.on_minimize_window(|| titlebar::minimize());
+    ui.on_toggle_maximize_window(|| titlebar::toggle_maximize());
+    ui.on_close_window(|| titlebar::close());
+
+    ui.set_launch_at_login(startup::launch_at_login_enabled());
+    ui.on_launch_at_login_changed({
+        let weak = ui.as_weak();
+        move |enabled| {
+            let result = startup::set_launch_at_login(enabled);
+            if let Some(ui) = weak.upgrade() {
+                match result {
+                    Ok(()) => ui.set_launch_at_login(enabled),
+                    Err(error) => {
+                        ui.set_startup_status(error.into());
+                        ui.set_launch_at_login(startup::launch_at_login_enabled());
+                    }
+                }
+            }
+        }
+    });
+
     let (saved_dark_mode, saved_language) = load_settings();
     ui.set_dark_mode(saved_dark_mode);
     ui.set_language(saved_language.into());
@@ -224,43 +272,104 @@ fn main() -> Result<(), slint::PlatformError> {
         let weak = ui.as_weak();
         move || {
             if let Some(ui) = weak.upgrade() {
-                ui.set_startup_info(if ui.get_language().to_string() == "Arabic" { "جارٍ تحديث القائمة...".into() } else { "Refreshing startup entries...".into() });
+                ui.set_startup_status(if ui.get_language().to_string() == "Arabic" { "جارٍ تحديث القائمة...".into() } else { "Refreshing startup entries...".into() });
             }
             let weak = weak.clone();
             let _ = thread::Builder::new().name("icc-startup-refresh".into()).spawn(move || {
-                let list = startup::list();
+                let entries = startup_entries_data();
                 let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(ui) = weak.upgrade() { ui.set_startup_info(list.into()); }
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_startup_entries(startup_model(entries));
+                        ui.set_startup_status(if ui.get_language().to_string() == "Arabic" { "تم تحديث القائمة.".into() } else { "Startup list updated.".into() });
+                    }
                 });
             });
         }
     });
     ui.on_set_startup_enabled({
         let weak = ui.as_weak();
-        move |name, enabled| {
+        move |name, scope, enabled| {
             let weak = weak.clone();
             let _ = thread::Builder::new().name("icc-startup-update".into()).spawn(move || {
-                let result = startup::set_enabled(&name, enabled).unwrap_or_else(|e| e);
-                let list = startup::list();
+                let result = startup::set_enabled(&name, &scope, enabled);
+                let entries = startup_entries_data();
                 let _ = slint::invoke_from_event_loop(move || {
                     if let Some(ui) = weak.upgrade() {
-                        ui.set_startup_info(format!("{result}\n\n{list}").into());
+                        ui.set_startup_entries(startup_model(entries));
+                        let message = match result {
+                            Ok(value) => value,
+                            Err(error) => error,
+                        };
+                        ui.set_startup_status(message.into());
                     }
                 });
             });
         }
     });
-    ui.on_start_speed_test(|| {
-        eprintln!("Speed test is deferred in this build.");
+    ui.on_start_speed_test({
+        let weak = ui.as_weak();
+        move || {
+            let Some(current) = weak.upgrade() else { return; };
+            if current.get_speed_test_running() { return; }
+            current.set_speed_test_running(true);
+            current.set_speed_test_progress(0.0);
+            current.set_speed_test_live_rate("—".into());
+            current.set_speed_test_status(if current.get_language().to_string() == "Arabic" {
+                "جارٍ البحث عن أقرب خادم وقياس زمن الاستجابة...".into()
+            } else { "Finding nearby servers and measuring latency...".into() });
+            current.set_speed_test_server("—".into());
+            current.set_speed_test_download("—".into());
+            current.set_speed_test_upload("—".into());
+            current.set_speed_test_ping("—".into());
+            current.set_speed_test_jitter("—".into());
+            current.set_speed_test_loss("—".into());
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-speed-test".into()).spawn(move || {
+                let _ = slint::invoke_from_event_loop({
+                    let weak = weak.clone();
+                    move || if let Some(ui) = weak.upgrade() {
+                        ui.set_speed_test_status(if ui.get_language().to_string() == "Arabic" { "جارٍ تشغيل محرك Ookla واختيار أقرب خادم...".into() } else { "Running Ookla and selecting the best server...".into() });
+                        ui.set_speed_test_live_rate(if ui.get_language().to_string() == "Arabic" { "قد يستغرق الاختبار عدة ثوانٍ".into() } else { "This may take a few seconds".into() });
+                    }
+                });
+                let outcome = speedtest::run_test();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_speed_test_running(false);
+                        match outcome {
+                            Ok(result) => {
+                                ui.set_speed_test_server(result.server_name.into());
+                                ui.set_speed_test_download(format!("{:.1}", result.download_mbps).into());
+                                ui.set_speed_test_upload(format!("{:.1}", result.upload_mbps).into());
+                                ui.set_speed_test_ping(format!("{:.1}", result.ping_ms).into());
+                                ui.set_speed_test_jitter(format!("{:.1}", result.jitter_ms).into());
+                                ui.set_speed_test_loss(format!("{:.0}%", result.packet_loss_percent).into());
+                                ui.set_speed_test_progress(1.0);
+                                ui.set_speed_test_live_rate(if ui.get_language().to_string() == "Arabic" { "اكتمل الاختبار".into() } else { "Test completed".into() });
+                                ui.set_speed_test_status(if ui.get_language().to_string() == "Arabic" { "اكتمل اختبار السرعة عبر Ookla.".into() } else { "Ookla speed test completed.".into() });
+                            }
+                            Err(error) => {
+                                ui.set_speed_test_live_rate("—".into());
+                                ui.set_speed_test_progress(0.0);
+                                ui.set_speed_test_status(if ui.get_language().to_string() == "Arabic" { format!("تعذّر إكمال الاختبار: {error}").into() } else { format!("Test failed: {error}").into() });
+                            }
+                        }
+                    }
+                });
+            });
+        }
     });
 
     ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
     {
         let weak = ui.as_weak();
         let _ = thread::Builder::new().name("icc-startup-initial-load".into()).spawn(move || {
-            let list = startup::list();
+            let entries = startup_entries_data();
             let _ = slint::invoke_from_event_loop(move || {
-                if let Some(ui) = weak.upgrade() { ui.set_startup_info(list.into()); }
+                if let Some(ui) = weak.upgrade() {
+                    ui.set_startup_entries(startup_model(entries));
+                    ui.set_startup_status(if ui.get_language().to_string() == "Arabic" { "تم تحميل قائمة بدء التشغيل.".into() } else { "Startup entries loaded.".into() });
+                }
             });
         });
     }
@@ -301,6 +410,11 @@ fn main() -> Result<(), slint::PlatformError> {
             let weak = monitor_ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
+                    ui.set_cpu_level(s.cpu_percent.unwrap_or(0.0).clamp(0.0, 100.0) / 100.0);
+                    ui.set_memory_level(match (s.memory_used_bytes, s.memory_total_bytes) {
+                        (Some(used), Some(total)) if total > 0 => (used as f32 / total as f32).clamp(0.0, 1.0),
+                        _ => 0.0,
+                    });
                     ui.set_cpu_value(cpu.clone().into());
                     ui.set_cpu_detail(if ui.get_language().to_string() == "Arabic" { "استخدام المعالج مباشرة".into() } else { "Live CPU usage".into() });
                     ui.set_memory_value(mem.clone().into());

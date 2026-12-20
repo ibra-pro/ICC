@@ -1,3 +1,4 @@
+
 name: Build ICC for Windows
 
 on:
@@ -28,8 +29,22 @@ jobs:
           New-Item -ItemType Directory -Force -Path vendor | Out-Null
           Move-Item temp-vendor/batteryhub vendor/batteryhub
 
-      - name: Build ICC
-        run: cargo build --release --target x86_64-pc-windows-msvc
+      - name: Download official Ookla Speedtest CLI
+        shell: pwsh
+        run: |
+          $url = "https://install.speedtest.net/app/cli/ookla-speedtest-1.2.0-win64.zip"
+          Invoke-WebRequest -Uri $url -OutFile ookla-speedtest.zip
+          Expand-Archive -Path ookla-speedtest.zip -DestinationPath ookla-cli -Force
+          $cli = Get-ChildItem -Path ookla-cli -Filter speedtest.exe -Recurse | Select-Object -First 1
+          if (-not $cli) { throw "speedtest.exe was not found in the official Ookla archive." }
+          New-Item -ItemType Directory -Force -Path bundled-tools | Out-Null
+          Copy-Item $cli.FullName bundled-tools/speedtest.exe
+
+      - name: Build ICC with embedded Ookla engine
+        shell: pwsh
+        run: |
+          $env:ICC_OOKLA_CLI_PATH = (Resolve-Path bundled-tools/speedtest.exe).Path
+          cargo build --release --target x86_64-pc-windows-msvc
 
       - name: Package
         shell: pwsh

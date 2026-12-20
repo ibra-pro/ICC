@@ -1,0 +1,46 @@
+
+name: Build ICC for Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Extract BatteryHub
+        shell: pwsh
+        run: |
+          Expand-Archive -Path ICC-batteryhub-vendor.zip -DestinationPath temp-vendor
+          New-Item -ItemType Directory -Force -Path vendor | Out-Null
+          Move-Item temp-vendor/batteryhub vendor/batteryhub
+
+      - name: Build ICC
+        run: cargo build --release --target x86_64-pc-windows-msvc
+
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/icc.exe dist/ICC.exe
+          Compress-Archive -Path dist/* -DestinationPath ICC-Windows-x64.zip
+
+      - name: Upload Build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ICC-Windows-x64
+          path: ICC-Windows-x64.zip

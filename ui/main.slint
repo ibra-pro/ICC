@@ -1,3 +1,11 @@
+import { ScrollView } from "std-widgets.slint";
+
+export struct StartupEntry {
+    name: string,
+    scope: string,
+    enabled: bool,
+}
+
 component AppButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
@@ -40,7 +48,7 @@ component MetricCard inherits Rectangle {
     border-radius: 12px;
     border-width: 1px;
 border-color: card-border-color;
-    min-height: 112px;
+    min-height: 116px;
 
     VerticalLayout {
         padding: 16px;
@@ -120,6 +128,8 @@ export component MainWindow inherits Window {
     in-out property <string> memory-detail: "Reading system memory";
     in-out property <string> gpu-temp-value: "—";
     in-out property <string> gpu-temp-detail: "Checking temperature sensor";
+    in-out property <float> cpu-level: 0;
+    in-out property <float> memory-level: 0;
     in-out property <string> hardware-info: "Collecting hardware information...";
     in-out property <string> devices-info: "Scanning supported wireless devices...";
     in-out property <string> cleaner-info: "Scan your user temporary folder. No files are deleted until you confirm.";
@@ -127,6 +137,7 @@ export component MainWindow inherits Window {
     in-out property <bool> cleaner-temp-selected: true;
     in-out property <bool> cleaner-shader-selected: false;
     in-out property <bool> cleaner-dumps-selected: false;
+    in-out property <bool> shader-warning-open: false;
     callback scan-cleaner();
     callback run-cleaner();
 
@@ -135,13 +146,25 @@ export component MainWindow inherits Window {
     callback language-changed(string);
     callback start-speed-test();
     callback refresh-startup();
-    callback set-startup-enabled(string, bool);
+    callback set-startup-enabled(string, string, bool);
+    callback launch-at-login-changed(bool);
+    in-out property <bool> launch-at-login: false;
     callback begin-window-drag();
     callback minimize-window();
     callback toggle-maximize-window();
     callback close-window();
-    in-out property <string> startup-info: "Loading startup entries...";
-    in-out property <string> startup-target: "";
+    in-out property <[StartupEntry]> startup-entries: [];
+    in-out property <string> startup-status: "Loading startup entries...";
+    in-out property <bool> speed-test-running: false;
+    in-out property <string> speed-test-status: "Ready to test your connection.";
+    in-out property <string> speed-test-server: "—";
+    in-out property <string> speed-test-download: "—";
+    in-out property <string> speed-test-upload: "—";
+    in-out property <string> speed-test-ping: "—";
+    in-out property <string> speed-test-jitter: "—";
+    in-out property <string> speed-test-loss: "—";
+    in-out property <string> speed-test-live-rate: "—";
+    in-out property <float> speed-test-progress: 0.0;
 
     property <color> window-bg: dark-mode ? #080d1c : #f3f5fb;
     property <color> panel-bg: dark-mode ? #10182f : #ffffff;
@@ -170,32 +193,28 @@ export component MainWindow inherits Window {
                 Image { source: @image-url("../assets/icc-logo.png"); width: 24px; height: 24px; image-fit: contain; }
                 Text { text: "ICC  ·  iBra Control Center"; color: main-text; font-size: 12px; font-weight: 700; vertical-alignment: center; }
                 Rectangle {
-                    width: 100%;
+                    horizontal-stretch: 1;
                     height: 42px;
                     background: #00000000;
-                    TouchArea {
-                        pointer-event(event) => {
-                            if (event.kind == PointerEventKind.down) { root.begin-window-drag(); }
-                        }
-                    }
+
                 }
                 Rectangle {
                     width: 34px; height: 28px; border-radius: 6px;
-                    background: minimize-area.has-hover ? (dark-mode ? #263653 : #d5deeb) : #00000000;
-                    TouchArea { id: minimize-area; clicked => { root.minimize-window(); } }
+                    background: minimize_area.has-hover ? (dark-mode ? #263653 : #d5deeb) : #00000000;
+                    minimize_area := TouchArea { clicked => { root.minimize-window(); } }
                     Text { text: "—"; color: main-text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 Rectangle {
                     width: 34px; height: 28px; border-radius: 6px;
-                    background: maximize-area.has-hover ? (dark-mode ? #263653 : #d5deeb) : #00000000;
-                    TouchArea { id: maximize-area; clicked => { root.toggle-maximize-window(); } }
+                    background: maximize_area.has-hover ? (dark-mode ? #263653 : #d5deeb) : #00000000;
+                    maximize_area := TouchArea { clicked => { root.toggle-maximize-window(); } }
                     Text { text: "□"; color: main-text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 Rectangle {
                     width: 34px; height: 28px; border-radius: 6px;
-                    background: close-area.has-hover ? #c42b3b : #00000000;
-                    TouchArea { id: close-area; clicked => { root.close-window(); } }
-                    Text { text: "×"; color: close-area.has-hover ? #ffffff : main-text; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                    background: close_area.has-hover ? #c42b3b : #00000000;
+                    close_area := TouchArea { clicked => { root.close-window(); } }
+                    Text { text: "×"; color: close_area.has-hover ? #ffffff : main-text; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
                 }
             }
         }
@@ -327,7 +346,7 @@ export component MainWindow inherits Window {
                     HorizontalLayout {
                         VerticalLayout {
                             spacing: 4px;
-                            Text { text: language == "Arabic" ? (current-page == "Overview" ? "نظرة عامة" : current-page == "Hardware" ? "الأجهزة" : current-page == "Devices" ? "الأجهزة والبطارية" : current-page == "Cleaner" ? "المنظّف" : current-page == "Gaming" ? "وضع الألعاب" : current-page == "Speed Test" ? "اختبار سرعة الإنترنت" : "الإعدادات") : current-page; color: main-text; font-size: 26px; font-weight: 700; }
+                            Text { text: language == "Arabic" ? (current-page == "Overview" ? "نظرة عامة" : current-page == "Hardware" ? "الأجهزة" : current-page == "Devices" ? "الأجهزة والبطارية" : current-page == "Cleaner" ? "المنظّف" : current-page == "Gaming" ? "وضع الألعاب" : current-page == "Speed Test" ? "اختبار سرعة الإنترنت" : current-page == "Startup" ? "تطبيقات بدء التشغيل" : current-page == "About" ? "حول ICC" : "الإعدادات") : current-page; color: main-text; font-size: 26px; font-weight: 700; }
                             Text { text: (language == "Arabic" ? "نظرة سريعة على جهازك" : "Your PC at a glance"); color: muted-text; font-size: 12px; }
                         }
 
@@ -405,42 +424,84 @@ export component MainWindow inherits Window {
                             border-radius: 12px;
                             border-width: 1px;
                             border-color: root.ui-border-color;
-                            min-height: 132px;
-
+                            min-height: 150px;
                             VerticalLayout {
-                                padding: 16px;
-                                spacing: 10px;
-
-                                Text { text: (language == "Arabic" ? "الأجهزة اللاسلكية" : "WIRELESS DEVICES"); color: main-text; font-size: 14px; font-weight: 600; }
-
+                                padding: 18px;
+                                spacing: 12px;
                                 HorizontalLayout {
-                                    Text { text: (language == "Arabic" ? "الماوس  ·  لوحة المفاتيح" : "Mouse  ·  Keyboard"); color: muted-text; font-size: 12px; }
-                                    Rectangle { width: 100%; background: #00000000; }
-                                    Text { text: (language == "Arabic" ? "ستظهر مستويات البطارية هنا" : "Battery readings will appear here"); color: muted-text; font-size: 11px; }
+                                    Text { text: language == "Arabic" ? "مراقبة الأداء المباشرة" : "LIVE PERFORMANCE"; color: main-text; font-size: 14px; font-weight: 700; }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text { text: language == "Arabic" ? "تحديث تلقائي" : "AUTO-REFRESH"; color: muted-text; font-size: 10px; }
+                                }
+                                HorizontalLayout {
+                                    spacing: 18px;
+                                    VerticalLayout {
+                                        spacing: 7px;
+                                        HorizontalLayout {
+                                            Text { text: "CPU"; color: muted-text; font-size: 11px; }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            Text { text: root.cpu-value; color: main-text; font-size: 13px; font-weight: 700; }
+                                        }
+                                       Rectangle {
+    height: 14px;
+    background: dark-mode ? #253149 : #e5eaf2;
+    border-radius: 7px;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width * root.cpu-level;
+        height: parent.height;
+        background: #28b9d5;
+        border-radius: 7px;
+    }
+}
+
+                                        Text { text: language == "Arabic" ? "استخدام المعالج" : "Processor utilization"; color: muted-text; font-size: 10px; }
+                                        HorizontalLayout {
+                                            Text { text: "0%"; color: muted-text; font-size: 9px; }
+                                            Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                            Text { text: "50%"; color: muted-text; font-size: 9px; }
+                                            Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                            Text { text: "100%"; color: muted-text; font-size: 9px; }
+                                        }
+                                    }
+                                    VerticalLayout {
+                                        spacing: 7px;
+                                        HorizontalLayout {
+                                            Text { text: "RAM"; color: muted-text; font-size: 11px; }
+                                            Rectangle { horizontal-stretch: 1; }
+                                            Text { text: root.memory-value; color: main-text; font-size: 13px; font-weight: 700; }
+                                        }
+                                  Rectangle {
+    height: 14px;
+    background: dark-mode ? #253149 : #e5eaf2;
+    border-radius: 7px;
+    clip: true;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width * root.memory-level;
+        height: parent.height;
+        background: #9b83e6;
+        border-radius: 7px;
+    }
+}
+                                        Text { text: language == "Arabic" ? "استخدام الذاكرة" : "Memory utilization"; color: muted-text; font-size: 10px; }
+                                        HorizontalLayout {
+                                            Text { text: "0%"; color: muted-text; font-size: 9px; }
+                                            Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                            Text { text: "50%"; color: muted-text; font-size: 9px; }
+                                            Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                            Text { text: "100%"; color: muted-text; font-size: 9px; }
+                                        }
+                                    }
                                 }
                             }
                         }
 
-                        Rectangle {
-                            background: panel-bg;
-                            border-radius: 12px;
-                            border-width: 1px;
-                            border-color: root.ui-border-color;
-                            min-height: 105px;
-
-                            VerticalLayout {
-                                padding: 16px;
-                                spacing: 8px;
-
-                                Text { text: (language == "Arabic" ? "الإنترنت" : "INTERNET"); color: main-text; font-size: 14px; font-weight: 600; }
-
-                                HorizontalLayout {
-                                    Text { text: (language == "Arabic" ? "التنزيل — Mbps     الرفع — Mbps     الاستجابة — ms" : "Download  — Mbps     Upload  — Mbps     Ping  — ms"); color: muted-text; font-size: 12px; }
-                                    Rectangle { width: 100%; background: #00000000; }
-                                    AppButton { label: (language == "Arabic" ? "فتح اختبار السرعة" : "Open Speed Test"); button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.navigate("Speed Test"); } }
-                                }
-                            }
-                        }
                     }
 
                     if current-page == "Hardware" : VerticalLayout {
@@ -471,12 +532,12 @@ export component MainWindow inherits Window {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
                             border-color: root.ui-border-color; min-height: 300px;
                             VerticalLayout {
-                                padding: 22px; spacing: 14px;
+                                padding: 22px; spacing: 12px;
                                 Text { text: (language == "Arabic" ? "تنظيف الملفات المؤقتة بأمان" : "SAFE TEMP CLEANER"); color: main-text; font-size: 17px; font-weight: 700; }
                                 Text { text: (language == "Arabic" ? "اختر الفئات التي تريد فحصها. لن يتم حذف أي شيء قبل الضغط على التنظيف." : "Select the categories to scan. Nothing is deleted until you press Clean."); color: muted-text; font-size: 12px; wrap: word-wrap; }
                                 HorizontalLayout {
                                     AppButton { label: (root.cleaner-temp-selected ? "✓  " : "□  ") + (language == "Arabic" ? "ملفات TEMP" : "User TEMP"); button-bg: root.cleaner-temp-selected ? root.nav-selected : (root.dark-mode ? #1b2942 : #e5edf7); button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.cleaner-temp-selected = !root.cleaner-temp-selected; root.cleaner-ready = false; } }
-                                    AppButton { label: (root.cleaner-shader-selected ? "✓  " : "□  ") + (language == "Arabic" ? "ذاكرة تظليل DirectX" : "DirectX Shader Cache"); button-bg: root.cleaner-shader-selected ? root.nav-selected : (root.dark-mode ? #1b2942 : #e5edf7); button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.cleaner-shader-selected = !root.cleaner-shader-selected; root.cleaner-ready = false; } }
+                                    AppButton { label: (root.cleaner-shader-selected ? "✓  " : "□  ") + (language == "Arabic" ? "ذاكرة تظليل DirectX" : "DirectX Shader Cache"); button-bg: root.cleaner-shader-selected ? root.nav-selected : (root.dark-mode ? #1b2942 : #e5edf7); button-fg: root.main-text; button-border: root.ui-border-color; clicked => { if root.cleaner-shader-selected { root.cleaner-shader-selected = false; root.cleaner-ready = false; } else { root.shader-warning-open = true; } } }
                                 }
                                 HorizontalLayout {
                                     AppButton { label: (root.cleaner-dumps-selected ? "✓  " : "□  ") + (language == "Arabic" ? "ملفات الأعطال" : "Crash Dumps"); button-bg: root.cleaner-dumps-selected ? root.nav-selected : (root.dark-mode ? #1b2942 : #e5edf7); button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.cleaner-dumps-selected = !root.cleaner-dumps-selected; root.cleaner-ready = false; } }
@@ -492,36 +553,47 @@ export component MainWindow inherits Window {
                     if current-page == "Startup" : VerticalLayout {
                         Rectangle {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
-                            border-color: root.ui-border-color; min-height: 360px;
+                            border-color: root.ui-border-color; height: 570px;
                             VerticalLayout {
-                                padding: 22px; spacing: 12px;
+                                padding: 20px; spacing: 10px;
                                 Text { text: language == "Arabic" ? "إدارة تطبيقات بدء التشغيل" : "STARTUP MANAGER"; color: main-text; font-size: 18px; font-weight: 700; }
-                                Text { text: language == "Arabic" ? "يعرض عناصر Run في سجل Windows فقط. أدخل اسم العنصر كما يظهر لتفعيل أو تعطيل تشغيله التلقائي. لا يتم حذف التطبيق." : "Shows Windows Run registry entries only. Enter an exact entry name to enable or disable its automatic startup. The application is never deleted."; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                                Text { text: language == "Arabic" ? "فعّل أو عطّل تشغيل كل تطبيق مع Windows مباشرة. لن يتم حذف التطبيق." : "Turn each app's automatic startup on or off. The application itself is never deleted."; color: muted-text; font-size: 12px; wrap: word-wrap; }
                                 Rectangle {
                                     background: dark-mode ? #0a1122 : #f5f7fb;
-                                    border-radius: 8px;
-                                    border-width: 1px;
-                                    border-color: root.ui-border-color;
-                                    height: 320px;
-                                    min-height: 320px;
-                                    clip: true;
-                                    Text {
-                                        x: 12px; y: 10px;
-                                        width: parent.width - 24px;
-                                        height: parent.height - 20px;
-                                        text: root.startup-info;
-                                        color: main-text;
-                                        font-size: 11px;
-                                        wrap: no-wrap;
-                                        overflow: elide;
+                                    border-radius: 8px; border-width: 1px; border-color: root.ui-border-color;
+                                    height: 390px; clip: true;
+                                    ScrollView {
+                                        width: 100%; height: 100%;
+                                        VerticalLayout {
+                                            padding: 8px; spacing: 6px;
+                                            for entry in root.startup-entries : Rectangle {
+                                                height: 48px; border-radius: 7px;
+                                                background: dark-mode ? #111c32 : #ffffff;
+                                                border-width: 1px; border-color: root.ui-border-color;
+                                                HorizontalLayout {
+                                                    padding-left: 12px; padding-right: 10px; spacing: 10px;
+                                                    VerticalLayout {
+                                                        alignment: center; spacing: 2px;
+                                                        Text { text: entry.name; color: main-text; font-size: 12px; overflow: elide; }
+                                                        Text { text: entry.scope; color: muted-text; font-size: 10px; }
+                                                    }
+                                                    Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                                    Text { text: entry.enabled ? (language == "Arabic" ? "مفعّل" : "Enabled") : (language == "Arabic" ? "متوقف" : "Disabled"); color: entry.enabled ? #36c990 : muted-text; font-size: 11px; vertical-alignment: center; }
+                                                    AppButton {
+                                                        label: entry.enabled ? (language == "Arabic" ? "إيقاف" : "Disable") : (language == "Arabic" ? "تفعيل" : "Enable");
+                                                        button-bg: entry.enabled ? (dark-mode ? #3a202b : #fde8eb) : (dark-mode ? #173b35 : #e1f5ed);
+                                                        button-fg: entry.enabled ? (dark-mode ? #ff9aa8 : #a51f35) : (dark-mode ? #73e0bd : #08734e);
+                                                        button-border: root.ui-border-color;
+                                                        clicked => { root.set-startup-enabled(entry.name, entry.scope, !entry.enabled); }
+                                                    }
+                                                }
+                                            }
+                                            if root.startup-entries.length == 0 : Text { text: root.startup-status; color: muted-text; font-size: 12px; }
+                                        }
                                     }
                                 }
-                                Rectangle { height: 1px; background: root.ui-border-color; }
-                                Text { text: language == "Arabic" ? "اسم التطبيق كما يظهر في القائمة" : "Select an entry by entering its exact name"; color: muted-text; font-size: 11px; }
-                                TextInput { text <=> root.startup-target; }
+                                Text { text: root.startup-status; color: muted-text; font-size: 11px; }
                                 HorizontalLayout {
-                                    AppButton { label: language == "Arabic" ? "تفعيل" : "Enable"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.set-startup-enabled(root.startup-target, true); } }
-                                    AppButton { label: language == "Arabic" ? "تعطيل" : "Disable"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.set-startup-enabled(root.startup-target, false); } }
                                     AppButton { label: language == "Arabic" ? "تحديث القائمة" : "Refresh list"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.refresh-startup(); } }
                                 }
                             }
@@ -566,23 +638,83 @@ export component MainWindow inherits Window {
                                 }
                                 Text { text: language == "Arabic" ? (dark-mode ? "المظهر الحالي: داكن" : "المظهر الحالي: فاتح") : (dark-mode ? "Current theme: Dark" : "Current theme: Light"); color: accent; font-size: 12px; }
                                 Rectangle { height: 1px; background: root.ui-border-color; }
-                                Text { text: language == "Arabic" ? "حول ICC" : "ABOUT ICC"; color: main-text; font-size: 14px; font-weight: 700; }
-                                Text { text: "ICC — iBra Control Center"; color: main-text; font-size: 13px; font-weight: 600; }
-                                Text { text: "Developed by Ibrahim Khalid"; color: muted-text; font-size: 12px; }
-                                Text { text: "Copyright © 2026 Ibrahim Khalid"; color: muted-text; font-size: 11px; }
-                                Text { text: language == "Arabic" ? "المكونات الخارجية تحتفظ بتراخيصها وحقوق أصحابها." : "Third-party components remain subject to their respective licenses and copyrights."; color: muted-text; font-size: 10px; wrap: word-wrap; }
+                                Rectangle { height: 1px; background: root.ui-border-color; }
+                                Text { text: language == "Arabic" ? "بدء التشغيل" : "STARTUP"; color: main-text; font-size: 14px; font-weight: 700; }
+                                AppButton { label: (root.launch-at-login ? "✓  " : "") + (language == "Arabic" ? "تشغيل ICC مع بدء Windows" : "Launch ICC when Windows starts"); button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.launch-at-login-changed(!root.launch-at-login); } }
+                                Text { text: language == "Arabic" ? "سيتم تشغيل ICC تلقائياً عند تسجيل الدخول إلى Windows." : "ICC will launch automatically when you sign in to Windows."; color: muted-text; font-size: 11px; wrap: word-wrap; }
+                                Text { text: language == "Arabic" ? "معلومات التطبيق" : "APP INFORMATION"; color: main-text; font-size: 14px; font-weight: 700; }
+                                AppButton { label: language == "Arabic" ? "حول ICC  →" : "About ICC  →"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.navigate("About"); } }
                             }
                         }
                     }
-                    if current-page == "Speed Test" : VerticalLayout {
+                    if current-page == "About" : VerticalLayout {
                         Rectangle {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
-                            border-color: root.ui-border-color; min-height: 180px;
+                            border-color: root.ui-border-color; min-height: 300px;
                             VerticalLayout {
-                                padding: 22px; spacing: 10px;
+                                padding: 24px; spacing: 14px;
+                                Text { text: language == "Arabic" ? "حول ICC" : "ABOUT ICC"; color: main-text; font-size: 20px; font-weight: 700; }
+                                Text { text: "ICC — iBra Control Center"; color: accent; font-size: 16px; font-weight: 700; }
+                                Text { text: language == "Arabic" ? "أداة مساعدة خفيفة لنظام Windows لمراقبة أداء الجهاز وإدارة بعض مهامه اليومية." : "A lightweight Windows companion for monitoring your PC and managing everyday system tasks."; color: muted-text; font-size: 13px; wrap: word-wrap; }
+                                Rectangle { height: 1px; background: root.ui-border-color; }
+                                Text { text: language == "Arabic" ? "المؤسس والمطوّر" : "CREATED BY"; color: muted-text; font-size: 10px; }
+                                Text { text: "Ibrahim"; color: main-text; font-size: 16px; font-weight: 700; }
+                                Text { text: language == "Arabic" ? "للاقتراحات، أو الإبلاغ عن مشكلة، أو طلب تعديل، تواصل معي عبر البريد الإلكتروني:" : "For suggestions, bug reports, or feature requests, contact me by email:"; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                                Text { text: "ibra.icc.app@gmail.com"; color: accent; font-size: 14px; font-weight: 700; }
+                                Text { text: "Copyright © 2026 ICC"; color: muted-text; font-size: 10px; }
+                                Text { text: language == "Arabic" ? "المكونات الخارجية تخضع لتراخيصها الأصلية." : "Third-party components remain under their respective licenses."; color: muted-text; font-size: 10px; wrap: word-wrap; }
+                                AppButton { label: language == "Arabic" ? "العودة إلى الإعدادات" : "Back to Settings"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.navigate("Settings"); } }
+                            }
+                        }
+                    }
+
+                    if current-page == "Speed Test" : VerticalLayout {
+                        spacing: 14px;
+                        Rectangle {
+                            background: panel-bg; border-radius: 12px; border-width: 1px;
+                            border-color: root.ui-border-color; height: 590px; clip: true;
+                            VerticalLayout {
+                                padding: 22px; spacing: 12px;
                                 Text { text: language == "Arabic" ? "اختبار سرعة الإنترنت" : "INTERNET SPEED TEST"; color: main-text; font-size: 20px; font-weight: 700; }
-                                Text { text: language == "Arabic" ? "اختبر سرعة التنزيل والرفع وزمن الاستجابة واستقرار اتصالك بالإنترنت." : "Measure your download speed, upload speed, ping, and connection stability."; color: muted-text; font-size: 12px; }
-Text { text: language == "Arabic" ? "قريباً" : (language == "Arabic" ? "قريباً" : "Coming Soon"); color: #4CC9D0; font-size: 12px; font-weight: 700; }
+                                Text { text: language == "Arabic" ? "يعطي ICC الأولوية لخوادم السعودية والخليج ثم الشرق الأوسط." : "ICC prioritizes servers in Saudi Arabia, the Gulf, and the Middle East."; color: muted-text; font-size: 12px; }
+                                HorizontalLayout {
+                                    Text { text: language == "Arabic" ? "الخادم" : "SERVER"; color: muted-text; font-size: 10px; }
+                                    Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                    Text { text: root.speed-test-server; color: main-text; font-size: 12px; }
+                                }
+                                Text { text: root.speed-test-live-rate; color: accent; font-size: 13px; font-weight: 700; }
+                                Rectangle {
+                                    height: 6px; border-radius: 3px; clip: true;
+                                    background: root.dark-mode ? #253149 : #e5eaf2;
+                                    Rectangle { x: 0px; y: 0px; height: parent.height; width: parent.width * root.speed-test-progress; background: accent; border-radius: 3px; }
+                                }
+                                VerticalLayout {
+                                    spacing: 10px;
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        MetricCard { caption: language == "Arabic" ? "التنزيل" : "DOWNLOAD"; value: root.speed-test-download; detail: "Mbps"; accent: #35d9ff; card-bg: root.dark-mode ? #0b1427 : #f7faff; main-text: root.main-text; muted-text: root.muted-text; card-border-color: root.ui-border-color; }
+                                        MetricCard { caption: language == "Arabic" ? "الرفع" : "UPLOAD"; value: root.speed-test-upload; detail: "Mbps"; accent: #9b83e6; card-bg: root.dark-mode ? #0b1427 : #f7faff; main-text: root.main-text; muted-text: root.muted-text; card-border-color: root.ui-border-color; }
+                                    }
+                                    HorizontalLayout {
+                                        spacing: 10px;
+                                        MetricCard { caption: "PING"; value: root.speed-test-ping; detail: "ms"; accent: #36c990; card-bg: root.dark-mode ? #0b1427 : #f7faff; main-text: root.main-text; muted-text: root.muted-text; card-border-color: root.ui-border-color; }
+                                        MetricCard { caption: "JITTER"; value: root.speed-test-jitter; detail: "ms"; accent: #e7b75b; card-bg: root.dark-mode ? #0b1427 : #f7faff; main-text: root.main-text; muted-text: root.muted-text; card-border-color: root.ui-border-color; }
+                                    }
+                                }
+                                HorizontalLayout {
+                                    Text { text: language == "Arabic" ? "فقدان الحزم" : "PACKET LOSS"; color: muted-text; font-size: 11px; }
+                                    Rectangle { horizontal-stretch: 1; background: #00000000; }
+                                    Text { text: root.speed-test-loss; color: main-text; font-size: 13px; font-weight: 700; }
+                                }
+                                Text { text: root.speed-test-status; color: accent; font-size: 11px; wrap: word-wrap; }
+                                AppButton {
+                                    label: root.speed-test-running ? (language == "Arabic" ? "جارٍ الاختبار..." : "Testing...") : (language == "Arabic" ? "ابدأ الاختبار" : "START TEST");
+                                    enabled: !root.speed-test-running;
+                                    button-bg: root.dark-mode ? #17334a : #dff6fb;
+                                    button-fg: root.dark-mode ? #dffaff : #07566a;
+                                    button-border: root.ui-border-color;
+                                    clicked => { root.start-speed-test(); }
+                                }
                             }
                         }
                     }
@@ -599,4 +731,24 @@ Text { text: language == "Arabic" ? "قريباً" : (language == "Arabic" ? "ق
         }
         }
     }
+    if root.shader-warning-open : Rectangle {
+        x: 0; y: 0; width: parent.width; height: parent.height;
+        background: #00000099; z: 1000;
+        Rectangle {
+            width: 440px; height: 245px; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            background: root.dark-mode ? #172338 : #ffffff; border-radius: 14px; border-width: 1px; border-color: root.ui-border-color;
+            VerticalLayout {
+                padding: 22px; spacing: 12px;
+                Text { text: language == "Arabic" ? "تنبيه: ذاكرة DirectX Shader Cache" : "DirectX Shader Cache Warning"; color: root.main-text; font-size: 17px; font-weight: 700; }
+                Text { width: 100%; wrap: word-wrap; color: root.main-text; font-size: 13px; text: language == "Arabic" ? "سيؤدي حذف ذاكرة Shader Cache إلى إزالة ملفات الشيدر المؤقتة التي تستخدمها الألعاب. عند تشغيل الألعاب مرة أخرى، قد تحتاج إلى إعادة إنشاء هذه الملفات أو تنزيلها من جديد، مما قد يؤدي إلى زيادة وقت التحميل أو حدوث تقطيع مؤقت أثناء اللعب." : "Deleting the DirectX Shader Cache will remove temporary shader files used by your games. The next time you launch a game, it may need to rebuild or download these files again. This can cause longer loading times or temporary stuttering."; }
+                Text { text: language == "Arabic" ? "هل تريد المتابعة؟" : "Do you want to continue?"; color: root.main-text; font-size: 13px; font-weight: 700; }
+                HorizontalLayout {
+                    Rectangle { horizontal-stretch: 1; background: #00000000; }
+                    AppButton { label: language == "Arabic" ? "إلغاء" : "Cancel"; button-bg: root.dark-mode ? #26364d : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.shader-warning-open = false; } }
+                    AppButton { label: language == "Arabic" ? "متابعة" : "Continue"; button-bg: #d99a25; button-fg: #ffffff; button-border: #d99a25; clicked => { root.cleaner-shader-selected = true; root.cleaner-ready = false; root.shader-warning-open = false; } }
+                }
+            }
+        }
+    }
+
 }

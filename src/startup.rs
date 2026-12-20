@@ -1,60 +1,93 @@
+#[derive(Clone, Debug)]
+pub struct Entry {
+    pub name: String,
+    pub scope: String,
+    pub enabled: bool,
+}
+
 #[cfg(windows)]
 mod imp {
+    use super::Entry;
     use winreg::{enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE}, RegKey};
 
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
-    const DISABLED: &str = "__ICC_DISABLED__";
+    const APPROVED: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
 
-    fn key(root: winreg::HKEY, access: u32) -> Option<RegKey> {
-        RegKey::predef(root).open_subkey_with_flags(RUN, access).ok()
+    fn open(root: winreg::HKEY, path: &str, access: u32) -> Option<RegKey> {
+        RegKey::predef(root).open_subkey_with_flags(path, access).ok()
     }
 
-    pub fn list() -> String {
+    // Windows stores the actual enabled/disabled state separately from Run.
+    // StartupApproved binary values commonly use 0x02 for enabled and 0x03 for disabled.
+    fn approval_state(root: winreg::HKEY, name: &str) -> Option<bool> {
+        let key = open(root, APPROVED, KEY_READ)?;
+        let value = key.get_raw_value(name).ok()?;
+        value.bytes.first().map(|b| *b != 0x03)
+    }
+
+    pub fn list() -> Vec<Entry> {
         let mut rows = Vec::new();
         for (scope, hive) in [("Current user", HKEY_CURRENT_USER), ("All users", HKEY_LOCAL_MACHINE)] {
-            if let Some(k) = key(hive, KEY_READ) {
-                for item in k.enum_values().flatten() {
-                    let (name, _) = item;
-                    let enabled = !name.starts_with(DISABLED);
-                    let shown = name.strip_prefix(DISABLED).unwrap_or(&name);
-                    rows.push(format!("{} | {} | {}", shown, scope, if enabled { "Enabled" } else { "Disabled" }));
+            if let Some(run) = open(hive, RUN, KEY_READ) {
+                for (name, _) in run.enum_values().flatten() {
+                    // If Windows has no approval record, the Run value is normally enabled.
+                    let enabled = approval_state(hive, &name).unwrap_or(true);
+                    rows.push(Entry { name, scope: scope.to_string(), enabled });
                 }
             }
         }
-        if rows.is_empty() {
-            "No Run-key startup entries were found.".to_string()
+        rows.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+        rows
+    }
+
+    pub fn set_enabled(target: &str, selected_scope: &str, enabled: bool) -> Result<String, String> {
+        let hive = match selected_scope {
+            "Current user" => HKEY_CURRENT_USER,
+            "All users" => HKEY_LOCAL_MACHINE,
+            _ => return Err("Unknown startup scope.".into()),
+        };
+        let run = open(hive, RUN, KEY_READ).ok_or_else(|| "Startup registry key is unavailable.".to_string())?;
+        if run.get_raw_value(target).is_err() {
+            return Err("Startup entry was not found. Windows-managed startup entries cannot be changed here yet.".into());
+        }
+        drop(run);
+        let approved = RegKey::predef(hive).create_subkey_with_flags(APPROVED, KEY_READ | KEY_WRITE)
+            .map_err(|e| format!("Cannot update Windows startup approval state: {e}"))?.0;
+        let mut bytes = approved.get_raw_value(target).map(|v| v.bytes).unwrap_or_else(|_| vec![0; 12]);
+        if bytes.len() < 12 { bytes.resize(12, 0); }
+        bytes[0] = if enabled { 0x02 } else { 0x03 };
+        let value = winreg::RegValue { bytes, vtype: winreg::enums::REG_BINARY };
+        approved.set_raw_value(target, &value).map_err(|e| format!("Windows rejected the startup change: {e}"))?;
+        Ok(format!("{target}: {} ({selected_scope}). Restart Windows or sign out/in for the change to take effect.", if enabled { "enabled" } else { "disabled" }))
+    }
+
+    pub fn set_launch_at_login(enabled: bool) -> Result<(), String> {
+        let key = RegKey::predef(HKEY_CURRENT_USER)
+            .create_subkey_with_flags(RUN, KEY_READ | KEY_WRITE).map_err(|e| e.to_string())?.0;
+        let name = "ICC";
+        if enabled {
+            let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+            let command = format!("\"{}\"", exe.display());
+            key.set_value(name, &command).map_err(|e| e.to_string())
         } else {
-            format!("{} startup entries found\n\n{}", rows.len(), rows.iter().enumerate()
-                .map(|(index, row)| format!("{:02}. {}", index + 1, row))
-                .collect::<Vec<_>>().join("\n"))
+            match key.delete_value(name) { Ok(()) => Ok(()), Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()), Err(e) => Err(e.to_string()) }
         }
     }
 
-    pub fn set_enabled(target: &str, enabled: bool) -> Result<String, String> {
-        let target = target.trim();
-        if target.is_empty() { return Err("Enter the exact application name shown in the list.".into()); }
-        for (scope, hive) in [("Current user", HKEY_CURRENT_USER), ("All users", HKEY_LOCAL_MACHINE)] {
-            let Some(k) = key(hive, KEY_READ | KEY_WRITE) else { continue; };
-            let names: Vec<String> = k.enum_values().flatten().map(|(n, _)| n).collect();
-            let found = names.iter().find(|n| {
-                if enabled { n.strip_prefix(DISABLED).unwrap_or(n) == target && n.starts_with(DISABLED) }
-                else { n == &target && !n.starts_with(DISABLED) }
-            }).cloned();
-            if let Some(old_name) = found {
-                let value: winreg::RegValue = k.get_raw_value(&old_name).map_err(|e| e.to_string())?;
-                let new_name = if enabled { target.to_string() } else { format!("{DISABLED}{target}") };
-                k.set_raw_value(&new_name, &value).map_err(|e| format!("Registry update failed: {e}"))?;
-                k.delete_value(old_name).map_err(|e| format!("Could not finish registry update: {e}"))?;
-                return Ok(format!("{target}: {} ({scope}).", if enabled { "enabled" } else { "disabled" }));
-            }
-        }
-        Err("Application name not found. Use the exact name from the list; only Run registry entries are managed.".into())
+    pub fn launch_at_login_enabled() -> bool {
+        let Some(key) = open(HKEY_CURRENT_USER, RUN, KEY_READ) else { return false; };
+        key.get_value::<String, _>("ICC").is_ok()
     }
 }
+
 #[cfg(windows)]
-pub use imp::{list, set_enabled};
+pub use imp::{list, set_enabled, set_launch_at_login, launch_at_login_enabled};
 
 #[cfg(not(windows))]
-pub fn list() -> String { "Startup Manager is available on Windows only.".into() }
+pub fn list() -> Vec<Entry> { Vec::new() }
 #[cfg(not(windows))]
-pub fn set_enabled(_: &str, _: bool) -> Result<String, String> { Err("Windows only.".into()) }
+pub fn set_enabled(_: &str, _: &str, _: bool) -> Result<String, String> { Err("Windows only.".into()) }
+#[cfg(not(windows))]
+pub fn set_launch_at_login(_: bool) -> Result<(), String> { Err("Windows only.".into()) }
+#[cfg(not(windows))]
+pub fn launch_at_login_enabled() -> bool { false }
