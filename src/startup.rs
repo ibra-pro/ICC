@@ -21,8 +21,13 @@ mod imp {
                 }
             }
         }
-        if rows.is_empty() { "No Run-key startup entries were found.".to_string() }
-        else { rows.join("\n") }
+        if rows.is_empty() {
+            "No Run-key startup entries were found.".to_string()
+        } else {
+            format!("{} startup entries found\n\n{}", rows.len(), rows.iter().enumerate()
+                .map(|(index, row)| format!("{:02}. {}", index + 1, row))
+                .collect::<Vec<_>>().join("\n"))
+        }
     }
 
     pub fn set_enabled(target: &str, enabled: bool) -> Result<String, String> {

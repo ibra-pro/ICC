@@ -117,9 +117,18 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_navigate(move |page| {
         if let Some(ui) = weak.upgrade() {
             if page == "Refresh Devices" {
-                ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
-    ui.set_startup_info(startup::list().into());
+                ui.set_devices_info(if ui.get_language().to_string() == "Arabic" {
+                    "جارٍ فحص الأجهزة في الخلفية...".into()
+                } else { "Refreshing devices in the background...".into() });
                 ui.set_current_page("Devices".into());
+                let weak = ui.as_weak();
+                let _ = thread::Builder::new().name("icc-device-refresh".into()).spawn(move || {
+                    let language = weak.upgrade().map(|w| w.get_language().to_string()).unwrap_or_else(|| "English".into());
+                    let info = battery_summary(&language);
+                    let _ = slint::invoke_from_event_loop(move || {
+                        if let Some(ui) = weak.upgrade() { ui.set_devices_info(info.into()); }
+                    });
+                });
             } else {
                 ui.set_current_page(page);
             }
@@ -160,16 +169,25 @@ fn main() -> Result<(), slint::PlatformError> {
                 shader_cache: current.get_cleaner_shader_selected(),
                 crash_dumps: current.get_cleaner_dumps_selected(),
             };
-            let report = cleaner::scan_selected(selection);
-            if let Some(ui) = weak.upgrade() {
-                ui.set_cleaner_ready(true);
-                let msg = if ui.get_language().to_string() == "Arabic" {
-                    format!("اكتمل الفحص: {} ملف · {} قابلة للتنظيف · {} تم تجاوزها أو تعذّر فحصها. تم فحص المواقع المؤقتة التي اخترتها فقط.", report.files, cleaner::format_bytes(report.bytes), report.errors)
-                } else {
-                    format!("Scan complete: {} files · {} recoverable · {} skipped/errors. Only the selected user cache locations were scanned.", report.files, cleaner::format_bytes(report.bytes), report.errors)
-                };
-                ui.set_cleaner_info(msg.into());
-            }
+            current.set_cleaner_info(if current.get_language().to_string() == "Arabic" {
+                "جارٍ فحص الملفات في الخلفية...".into()
+            } else { "Scanning in the background...".into() });
+            current.set_cleaner_ready(false);
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-cleaner-scan".into()).spawn(move || {
+                let report = cleaner::scan_selected(selection);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_cleaner_ready(true);
+                        let msg = if ui.get_language().to_string() == "Arabic" {
+                            format!("اكتمل الفحص: {} ملف · {} قابلة للتنظيف · {} تم تجاوزها أو تعذّر فحصها.", report.files, cleaner::format_bytes(report.bytes), report.errors)
+                        } else {
+                            format!("Scan complete: {} files · {} recoverable · {} skipped/errors.", report.files, cleaner::format_bytes(report.bytes), report.errors)
+                        };
+                        ui.set_cleaner_info(msg.into());
+                    }
+                });
+            });
         }
     });
     ui.on_run_cleaner({
@@ -181,45 +199,71 @@ fn main() -> Result<(), slint::PlatformError> {
                 shader_cache: current.get_cleaner_shader_selected(),
                 crash_dumps: current.get_cleaner_dumps_selected(),
             };
-            let report = cleaner::clean_selected(selection);
-            if let Some(ui) = weak.upgrade() {
-                ui.set_cleaner_ready(false);
-                let msg = if ui.get_language().to_string() == "Arabic" {
-                    format!("اكتمل التنظيف: تم حذف {} ملف · {} أخطاء. يتم تجاوز الملفات المقفلة والروابط.", report.deleted, report.errors)
-                } else {
-                    format!("Cleanup complete: {} files deleted · {} encountered errors. Locked files and links are skipped.", report.deleted, report.errors)
-                };
-                ui.set_cleaner_info(msg.into());
-            }
+            current.set_cleaner_info(if current.get_language().to_string() == "Arabic" {
+                "جارٍ التنظيف في الخلفية...".into()
+            } else { "Cleaning in the background...".into() });
+            current.set_cleaner_ready(false);
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-cleaner-run".into()).spawn(move || {
+                let report = cleaner::clean_selected(selection);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        let msg = if ui.get_language().to_string() == "Arabic" {
+                            format!("اكتمل التنظيف: تم حذف {} ملف · {} أخطاء. تم تجاوز الملفات المقفلة.", report.deleted, report.errors)
+                        } else {
+                            format!("Cleanup complete: {} files deleted · {} errors. Locked files were skipped.", report.deleted, report.errors)
+                        };
+                        ui.set_cleaner_ready(false);
+                        ui.set_cleaner_info(msg.into());
+                    }
+                });
+            });
         }
     });
     ui.on_refresh_startup({
         let weak = ui.as_weak();
-        move || { if let Some(ui) = weak.upgrade() { ui.set_startup_info(startup::list().into()); } }
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.set_startup_info(if ui.get_language().to_string() == "Arabic" { "جارٍ تحديث القائمة...".into() } else { "Refreshing startup entries...".into() });
+            }
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-startup-refresh".into()).spawn(move || {
+                let list = startup::list();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() { ui.set_startup_info(list.into()); }
+                });
+            });
+        }
     });
     ui.on_set_startup_enabled({
         let weak = ui.as_weak();
         move |name, enabled| {
-            let result = startup::set_enabled(&name, enabled)
-                .unwrap_or_else(|e| e);
-            if let Some(ui) = weak.upgrade() {
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-startup-update".into()).spawn(move || {
+                let result = startup::set_enabled(&name, enabled).unwrap_or_else(|e| e);
                 let list = startup::list();
-                let lang = ui.get_language().to_string();
-                ui.set_startup_info(format!("{result}\n\n{list}").into());
-            }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_startup_info(format!("{result}\n\n{list}").into());
+                    }
+                });
+            });
         }
     });
-    ui.on_begin_window_drag(|| titlebar::drag());
-    ui.on_minimize_window(|| titlebar::minimize());
-    ui.on_toggle_maximize_window(|| titlebar::toggle_maximize());
-    ui.on_close_window(|| titlebar::close());
-
     ui.on_start_speed_test(|| {
         eprintln!("Speed test is deferred in this build.");
     });
 
     ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
-    ui.set_startup_info(startup::list().into());
+    {
+        let weak = ui.as_weak();
+        let _ = thread::Builder::new().name("icc-startup-initial-load".into()).spawn(move || {
+            let list = startup::list();
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() { ui.set_startup_info(list.into()); }
+            });
+        });
+    }
     {
         let weak = ui.as_weak();
         let initial_language = ui.get_language().to_string();

@@ -3,6 +3,7 @@ mod imp {
     use std::{ffi::OsStr, os::windows::ffi::OsStrExt, sync::atomic::{AtomicIsize, Ordering}, thread, time::Duration};
     use windows_sys::Win32::Foundation::HWND;
     use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
 
     static HWND_VALUE: AtomicIsize = AtomicIsize::new(0);
     const TITLE: &str = "ICC — Control Center";

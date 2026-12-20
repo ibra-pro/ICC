@@ -163,21 +163,40 @@ export component MainWindow inherits Window {
         Rectangle {
             height: 42px;
             background: dark-mode ? #0d1528 : #e7edf6;
-            TouchArea {
-                pointer-event(event) => {
-                    if (event.kind == PointerEventKind.down) { root.begin-window-drag(); }
-                }
-            }
             HorizontalLayout {
                 padding-left: 14px;
                 padding-right: 8px;
-                spacing: 10px;
+                spacing: 8px;
                 Image { source: @image-url("../assets/icc-logo.png"); width: 24px; height: 24px; image-fit: contain; }
                 Text { text: "ICC  ·  iBra Control Center"; color: main-text; font-size: 12px; font-weight: 700; vertical-alignment: center; }
-                Rectangle { width: 100%; background: #00000000; }
-                AppButton { label: "—"; button-bg: #00000000; button-fg: muted-text; button-border: #00000000; clicked => { root.minimize-window(); } }
-                AppButton { label: "□"; button-bg: #00000000; button-fg: muted-text; button-border: #00000000; clicked => { root.toggle-maximize-window(); } }
-                AppButton { label: "×"; button-bg: #00000000; button-fg: muted-text; button-border: #00000000; clicked => { root.close-window(); } }
+                Rectangle {
+                    width: 100%;
+                    height: 42px;
+                    background: #00000000;
+                    TouchArea {
+                        pointer-event(event) => {
+                            if (event.kind == PointerEventKind.down) { root.begin-window-drag(); }
+                        }
+                    }
+                }
+                Rectangle {
+                    width: 34px; height: 28px; border-radius: 6px;
+                    background: minimize-area.has-hover ? (dark-mode ? #263653 : #d5deeb) : #00000000;
+                    TouchArea { id: minimize-area; clicked => { root.minimize-window(); } }
+                    Text { text: "—"; color: main-text; font-size: 16px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Rectangle {
+                    width: 34px; height: 28px; border-radius: 6px;
+                    background: maximize-area.has-hover ? (dark-mode ? #263653 : #d5deeb) : #00000000;
+                    TouchArea { id: maximize-area; clicked => { root.toggle-maximize-window(); } }
+                    Text { text: "□"; color: main-text; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                Rectangle {
+                    width: 34px; height: 28px; border-radius: 6px;
+                    background: close-area.has-hover ? #c42b3b : #00000000;
+                    TouchArea { id: close-area; clicked => { root.close-window(); } }
+                    Text { text: "×"; color: close-area.has-hover ? #ffffff : main-text; font-size: 18px; horizontal-alignment: center; vertical-alignment: center; }
+                }
             }
         }
 
@@ -477,10 +496,28 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 padding: 22px; spacing: 12px;
                                 Text { text: language == "Arabic" ? "إدارة تطبيقات بدء التشغيل" : "STARTUP MANAGER"; color: main-text; font-size: 18px; font-weight: 700; }
-                                Text { text: language == "Arabic" ? "يعرض عناصر Run في سجل Windows فقط. أدخل الاسم كما يظهر بالقائمة ثم فعّل أو عطّل العنصر. لا يتم حذف التطبيق." : "Lists Windows Run registry entries only. Enter the exact name shown below, then enable or disable it. The application itself is never deleted."; color: muted-text; font-size: 12px; wrap: word-wrap; }
-                                Text { text: root.startup-info; color: main-text; font-size: 12px; wrap: word-wrap; }
+                                Text { text: language == "Arabic" ? "يعرض عناصر Run في سجل Windows فقط. أدخل اسم العنصر كما يظهر لتفعيل أو تعطيل تشغيله التلقائي. لا يتم حذف التطبيق." : "Shows Windows Run registry entries only. Enter an exact entry name to enable or disable its automatic startup. The application is never deleted."; color: muted-text; font-size: 12px; wrap: word-wrap; }
+                                Rectangle {
+                                    background: dark-mode ? #0a1122 : #f5f7fb;
+                                    border-radius: 8px;
+                                    border-width: 1px;
+                                    border-color: root.ui-border-color;
+                                    height: 320px;
+                                    min-height: 320px;
+                                    clip: true;
+                                    Text {
+                                        x: 12px; y: 10px;
+                                        width: parent.width - 24px;
+                                        height: parent.height - 20px;
+                                        text: root.startup-info;
+                                        color: main-text;
+                                        font-size: 11px;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                    }
+                                }
                                 Rectangle { height: 1px; background: root.ui-border-color; }
-                                Text { text: language == "Arabic" ? "اسم التطبيق كما يظهر في القائمة" : "Exact application name from the list"; color: muted-text; font-size: 11px; }
+                                Text { text: language == "Arabic" ? "اسم التطبيق كما يظهر في القائمة" : "Select an entry by entering its exact name"; color: muted-text; font-size: 11px; }
                                 TextInput { text <=> root.startup-target; }
                                 HorizontalLayout {
                                     AppButton { label: language == "Arabic" ? "تفعيل" : "Enable"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.set-startup-enabled(root.startup-target, true); } }
