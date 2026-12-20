@@ -96,14 +96,19 @@ struct NvidiaSample {
 #[cfg(windows)]
 fn read_nvidia_smi() -> Option<NvidiaSample> {
     const QUERY: &str = "--query-gpu=utilization.gpu,memory.used,memory.total,temperature.gpu";
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x08000000;
+
     let output = Command::new("nvidia-smi")
         .args([QUERY, "--format=csv,noheader,nounits"])
+        .creation_flags(CREATE_NO_WINDOW)
         .output()
         .or_else(|_| {
             Command::new(
                 r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
             )
             .args([QUERY, "--format=csv,noheader,nounits"])
+            .creation_flags(CREATE_NO_WINDOW)
             .output()
         })
         .ok()?;

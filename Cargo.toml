@@ -18,6 +18,8 @@ winres = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 batteryhub = { path = "vendor/batteryhub" }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+winreg = "0.52"
 
 [profile.release]
 opt-level = "s"

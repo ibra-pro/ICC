@@ -1,3 +1,4 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod app;
 mod battery;
 mod cleaner;
@@ -6,9 +7,12 @@ mod monitoring;
 mod platform;
 mod taskbar;
 mod speedtest;
+mod startup;
+mod titlebar;
 
 use std::{thread, time::Duration};
 use monitoring::HardwareMonitor;
+use sysinfo::System;
 use slint::ComponentHandle;
 
 slint::include_modules!();
@@ -24,26 +28,97 @@ fn format_bytes(value: Option<u64>) -> String {
     else if bytes as f64 >= MIB { format!("{:.0} MiB", bytes as f64 / MIB) }
     else { format!("{:.0} MiB", bytes as f64 / 1024.0 / 1024.0) }
 }
-fn battery_summary() -> String {
+fn battery_summary(language: &str) -> String {
     let devices = battery::discover();
     if devices.is_empty() {
-        return "No supported wireless battery devices detected. Device support depends on the device protocol and connection type.".into();
+        return if language == "Arabic" {
+            "لم يتم اكتشاف أجهزة لاسلكية مدعومة. يعتمد دعم البطارية على بروتوكول الجهاز ونوع الاتصال.".into()
+        } else {
+            "No supported wireless battery devices detected. Device support depends on the device protocol and connection type.".into()
+        };
     }
     devices.into_iter().map(|d| {
-        let charge = d.percent.map(|p| format!("{p}%")).unwrap_or_else(|| "Battery level unavailable".into());
-        let state = if d.charging { " · Charging" } else { "" };
+        let charge = d.percent.map(|p| format!("{p}%")).unwrap_or_else(|| if language == "Arabic" { "مستوى البطارية غير متاح".into() } else { "Battery level unavailable".into() });
+        let state = if d.charging { if language == "Arabic" { " · جارٍ الشحن" } else { " · Charging" } } else { "" };
         format!("{} ({}) — {}{} [{}]", d.name, d.kind, charge, state, d.connection)
     }).collect::<Vec<_>>().join("\n")
 }
 
+fn settings_path() -> std::path::PathBuf {
+    let base = std::env::var_os("APPDATA")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let dir = base.join("ICC");
+    let _ = std::fs::create_dir_all(&dir);
+    dir.join("settings.ini")
+}
+
+fn load_settings() -> (bool, String) {
+    let content = std::fs::read_to_string(settings_path()).unwrap_or_default();
+    let mut dark = true;
+    let mut language = "English".to_string();
+    for line in content.lines() {
+        if let Some(value) = line.strip_prefix("dark=") {
+            dark = value.trim() != "false";
+        } else if let Some(value) = line.strip_prefix("language=") {
+            if value.trim() == "Arabic" { language = "Arabic".to_string(); }
+        }
+    }
+    (dark, language)
+}
+
+fn save_settings(dark: bool, language: &str) {
+    let content = format!("dark={}\nlanguage={}\n", dark, language);
+    let _ = std::fs::write(settings_path(), content);
+}
+
+fn run_powershell(query: &str) -> String {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        if let Ok(output) = std::process::Command::new("powershell")
+            .args(["-NoProfile", "-NonInteractive", "-Command", query])
+            .creation_flags(CREATE_NO_WINDOW).output() {
+            let value = String::from_utf8_lossy(&output.stdout).trim().to_string();
+            if !value.is_empty() { return value; }
+        }
+    }
+    "Unavailable".to_string()
+}
+
+fn hardware_specs(language: &str) -> String {
+    let mut system = System::new_all();
+    system.refresh_memory();
+    let cpu_name = system.cpus().first()
+        .map(|c| c.brand().trim()).filter(|s| !s.is_empty()).unwrap_or("Unknown CPU");
+    let ram_total = format_bytes(Some(system.total_memory()));
+    // Prefer a physical PCI graphics adapter; virtual display drivers (e.g. Parsec)
+    // must not hide the actual NVIDIA/AMD/Intel GPU.
+    let gpu_name = run_powershell(r#"$g = Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Parsec|Virtual|Indirect Display|Remote Display|Basic Display' -and $_.PNPDeviceID -match '^PCI\\' }; $g = $g | Sort-Object @{Expression={ if ($_.Name -match 'NVIDIA') {0} elseif ($_.Name -match 'AMD|Radeon') {1} elseif ($_.Name -match 'Intel') {2} else {3} }}; if ($g) { $g[0].Name } else { (Get-CimInstance Win32_VideoController | Where-Object { $_.Name -notmatch 'Parsec|Virtual|Indirect Display|Remote Display' } | Select-Object -First 1 -ExpandProperty Name) }"#);
+    let nvme = run_powershell("$d = Get-PhysicalDisk | Where-Object { $_.BusType -eq 'NVMe' -and $_.MediaType -eq 'SSD' } | Select-Object -First 1; if ($d) { '{0} ({1:N0} GB)' -f $d.FriendlyName, ($d.Size / 1GB) }");
+    let nvme = if nvme == "Unavailable" || nvme.is_empty() {
+        if language == "Arabic" { "لم يتم العثور على قرص NVMe".to_string() } else { "No NVMe SSD detected".to_string() }
+    } else { nvme };
+    if language == "Arabic" {
+        format!("المعالج\n{cpu_name}\n\nكرت الشاشة\n{gpu_name}\n\nالذاكرة RAM\n{ram_total}\n\nSSD M.2 / NVMe\n{nvme}")
+    } else {
+        format!("PROCESSOR\n{cpu_name}\n\nGRAPHICS CARD\n{gpu_name}\n\nRAM\n{ram_total}\n\nM.2 SSD / NVMe\n{nvme}")
+    }
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     let ui = MainWindow::new()?;
+    let (saved_dark_mode, saved_language) = load_settings();
+    ui.set_dark_mode(saved_dark_mode);
+    ui.set_language(saved_language.into());
 
     let weak = ui.as_weak();
     ui.on_navigate(move |page| {
         if let Some(ui) = weak.upgrade() {
             if page == "Refresh Devices" {
-                ui.set_devices_info(battery_summary().into());
+                ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
+    ui.set_startup_info(startup::list().into());
                 ui.set_current_page("Devices".into());
             } else {
                 ui.set_current_page(page);
@@ -53,43 +128,108 @@ fn main() -> Result<(), slint::PlatformError> {
 
     let weak = ui.as_weak();
     ui.on_theme_changed(move |dark| {
-        if let Some(ui) = weak.upgrade() { ui.set_dark_mode(dark); }
+        if let Some(ui) = weak.upgrade() {
+            ui.set_dark_mode(dark);
+            save_settings(dark, &ui.get_language().to_string());
+        }
     });
     let weak = ui.as_weak();
     ui.on_language_changed(move |language| {
-        if let Some(ui) = weak.upgrade() { ui.set_language(language); }
+        if let Some(ui) = weak.upgrade() {
+            ui.set_language(language.clone());
+            let selected_language = language.to_string();
+            let weak = ui.as_weak();
+            // Hardware discovery invokes PowerShell/CIM and must never block Slint's UI thread.
+            let _ = thread::Builder::new().name("icc-hardware-language-refresh".into()).spawn(move || {
+                let info = hardware_specs(&selected_language);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        ui.set_hardware_info(info.into());
+                    }
+                });
+            });
+            save_settings(ui.get_dark_mode(), &ui.get_language().to_string());
+        }
     });
     ui.on_scan_cleaner({
         let weak = ui.as_weak();
         move || {
-            let report = cleaner::scan_user_temp();
+            let Some(current) = weak.upgrade() else { return; };
+            let selection = cleaner::CleanerSelection {
+                user_temp: current.get_cleaner_temp_selected(),
+                shader_cache: current.get_cleaner_shader_selected(),
+                crash_dumps: current.get_cleaner_dumps_selected(),
+            };
+            let report = cleaner::scan_selected(selection);
             if let Some(ui) = weak.upgrade() {
                 ui.set_cleaner_ready(true);
-                ui.set_cleaner_info(format!(
-                    "Scan complete: {} files · {} recoverable · {} skipped/errors. Only your user TEMP folder was scanned.",
-                    report.files, cleaner::format_bytes(report.bytes), report.errors
-                ).into());
+                let msg = if ui.get_language().to_string() == "Arabic" {
+                    format!("اكتمل الفحص: {} ملف · {} قابلة للتنظيف · {} تم تجاوزها أو تعذّر فحصها. تم فحص المواقع المؤقتة التي اخترتها فقط.", report.files, cleaner::format_bytes(report.bytes), report.errors)
+                } else {
+                    format!("Scan complete: {} files · {} recoverable · {} skipped/errors. Only the selected user cache locations were scanned.", report.files, cleaner::format_bytes(report.bytes), report.errors)
+                };
+                ui.set_cleaner_info(msg.into());
             }
         }
     });
     ui.on_run_cleaner({
         let weak = ui.as_weak();
         move || {
-            let report = cleaner::clean_user_temp();
+            let Some(current) = weak.upgrade() else { return; };
+            let selection = cleaner::CleanerSelection {
+                user_temp: current.get_cleaner_temp_selected(),
+                shader_cache: current.get_cleaner_shader_selected(),
+                crash_dumps: current.get_cleaner_dumps_selected(),
+            };
+            let report = cleaner::clean_selected(selection);
             if let Some(ui) = weak.upgrade() {
                 ui.set_cleaner_ready(false);
-                ui.set_cleaner_info(format!(
-                    "Cleanup complete: {} files deleted · {} encountered errors. Locked files and links are skipped.",
-                    report.deleted, report.errors
-                ).into());
+                let msg = if ui.get_language().to_string() == "Arabic" {
+                    format!("اكتمل التنظيف: تم حذف {} ملف · {} أخطاء. يتم تجاوز الملفات المقفلة والروابط.", report.deleted, report.errors)
+                } else {
+                    format!("Cleanup complete: {} files deleted · {} encountered errors. Locked files and links are skipped.", report.deleted, report.errors)
+                };
+                ui.set_cleaner_info(msg.into());
             }
         }
     });
+    ui.on_refresh_startup({
+        let weak = ui.as_weak();
+        move || { if let Some(ui) = weak.upgrade() { ui.set_startup_info(startup::list().into()); } }
+    });
+    ui.on_set_startup_enabled({
+        let weak = ui.as_weak();
+        move |name, enabled| {
+            let result = startup::set_enabled(&name, enabled)
+                .unwrap_or_else(|e| e);
+            if let Some(ui) = weak.upgrade() {
+                let list = startup::list();
+                let lang = ui.get_language().to_string();
+                ui.set_startup_info(format!("{result}\n\n{list}").into());
+            }
+        }
+    });
+    ui.on_begin_window_drag(|| titlebar::drag());
+    ui.on_minimize_window(|| titlebar::minimize());
+    ui.on_toggle_maximize_window(|| titlebar::toggle_maximize());
+    ui.on_close_window(|| titlebar::close());
+
     ui.on_start_speed_test(|| {
         eprintln!("Speed test is deferred in this build.");
     });
 
-    ui.set_devices_info(battery_summary().into());
+    ui.set_devices_info(battery_summary(&ui.get_language().to_string()).into());
+    ui.set_startup_info(startup::list().into());
+    {
+        let weak = ui.as_weak();
+        let initial_language = ui.get_language().to_string();
+        let _ = thread::Builder::new().name("icc-hardware-discovery".into()).spawn(move || {
+            let info = hardware_specs(&initial_language);
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(ui) = weak.upgrade() { ui.set_hardware_info(info.into()); }
+            });
+        });
+    }
 
     let monitor_ui = ui.as_weak();
     thread::Builder::new().name("icc-hardware-monitor".into()).spawn(move || {
@@ -113,27 +253,30 @@ fn main() -> Result<(), slint::PlatformError> {
                 }
             } else { "No supported GPU telemetry provider detected".into() };
             let temp = s.gpu_temperature_c.map(|v| format!("{v:.0}°C")).unwrap_or_else(|| "—".into());
-            let temp_detail = if s.gpu_temperature_c.is_some() { "GPU temperature".into() } else { "GPU temperature sensor unavailable".into() };
-            let hardware = format!(
-                "CPU usage: {cpu}\nMemory: {mem} ({mem_detail})\nGPU usage: {gpu}\n{gpu_detail}\nGPU temperature: {temp}\n{temp_detail}"
-            );
+            let temp_detail: String = if s.gpu_temperature_c.is_some() { "GPU temperature".to_string() } else { "GPU temperature sensor unavailable".to_string() };
             let weak = monitor_ui.clone();
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(ui) = weak.upgrade() {
-                    ui.set_cpu_value(cpu.into());
-                    ui.set_cpu_detail("Live CPU usage".into());
-                    ui.set_memory_value(mem.into());
-                    ui.set_memory_detail(mem_detail.into());
-                    ui.set_gpu_value(gpu.into());
-                    ui.set_gpu_detail(gpu_detail.into());
-                    ui.set_gpu_temp_value(temp.into());
-                    ui.set_gpu_temp_detail(temp_detail.into());
-                    ui.set_hardware_info(hardware.into());
+                    ui.set_cpu_value(cpu.clone().into());
+                    ui.set_cpu_detail(if ui.get_language().to_string() == "Arabic" { "استخدام المعالج مباشرة".into() } else { "Live CPU usage".into() });
+                    ui.set_memory_value(mem.clone().into());
+                    ui.set_memory_detail(if ui.get_language().to_string() == "Arabic" {
+                        mem_detail.replace(" used / ", " مستخدم / ").replace(" total", " الإجمالي").into()
+                    } else { mem_detail.clone().into() });
+                    ui.set_gpu_value(gpu.clone().into());
+                    ui.set_gpu_detail(if ui.get_language().to_string() == "Arabic" {
+                        if s.gpu_provider_available { "تم اكتشاف مزود GPU؛ بعض القياسات غير متاحة".into() } else { "لم يتم اكتشاف مزود قياس مدعوم لكرت الشاشة".into() }
+                    } else { gpu_detail.clone().into() });
+                    ui.set_gpu_temp_value(temp.clone().into());
+                    ui.set_gpu_temp_detail(if ui.get_language().to_string() == "Arabic" {
+                        if s.gpu_temperature_c.is_some() { "درجة حرارة معالج الرسوميات".into() } else { "مستشعر حرارة GPU غير متاح".into() }
+                    } else { temp_detail.clone().into() });
                 }
             });
             thread::sleep(Duration::from_millis(2500));
         }
     }).expect("failed to start hardware monitoring thread");
 
+    titlebar::install();
     ui.run()
 }

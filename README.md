@@ -1,24 +1,35 @@
-ICC hardware monitoring update
+# ICC — iBra Control Center (clean project package)
 
-Replace these files in the GitHub repository, preserving paths:
-- Cargo.toml
-- src/main.rs
-- src/monitoring/mod.rs
-- ui/main.slint
+This package is a consolidated source snapshot for a fresh GitHub repository.
 
-What this update implements:
-- CPU utilization using sysinfo.
-- System RAM usage and used/total memory.
-- NVIDIA GPU utilization, VRAM usage, and temperature via nvidia-smi.
-- A background sampling thread that updates Slint on the UI event loop every 2.5 seconds.
-- If NVIDIA telemetry is unavailable, the UI displays an explicit unavailable message instead of invented values.
+## Included
+- Rust + Slint Windows application source
+- Existing CPU/RAM monitoring and NVIDIA telemetry provider (where nvidia-smi is available)
+- Existing TEMP-folder cleaner implementation
+- Existing BatteryHub integration source archive and Windows workflow extraction step
+- Branded UI assets: ICC logo, navigation SVG icons, and Windows ICO icon
+- Fixed Rust type annotation for `temp_detail` (E0282)
 
-Notes:
-- NVIDIA GPU metrics require the NVIDIA driver utility nvidia-smi to be installed and discoverable.
-- CPU temperature is not included in this step because sensor availability varies by motherboard and requires a separate Windows sensor provider.
-- This update has not been compiled in this environment. GitHub Actions must validate it.
+## Deferred
+- Gaming Mode remains a placeholder.
+- Internet Speed Test remains a placeholder.
 
+## Create a fresh GitHub repository
+1. Create an empty repository with a `main` branch (or upload this folder as the initial commit).
+2. Upload the **contents of this `ICC-main` folder**, not the outer ZIP, preserving all paths.
+3. Confirm `assets/` is beside `src/`, `ui/`, `Cargo.toml`, and `build.rs`.
+4. Confirm `.github/workflows/windows-release.yml` is present.
+5. Commit to `main`; GitHub Actions will run automatically.
 
-## Branding update
+## Important validation note
+This source package has not been compiled in this environment because the Rust toolchain is unavailable here. Treat the first GitHub Actions run as the build validation. Do not consider the app feature-complete until each feature is tested on Windows.
 
-The UI uses the ICC navy / cyan / electric-blue / purple palette, embedded logo artwork, and SVG navigation icons. Windows builds embed `assets/icc.ico` as the executable icon. Gaming Mode and Internet Speed Test remain deferred.
+## Cleaner scope (current update)
+
+The Cleaner now supports explicit selection of these per-user locations:
+
+- User TEMP files
+- DirectX shader cache (`%LOCALAPPDATA%\\D3DSCache`)
+- User crash dumps (`%LOCALAPPDATA%\\CrashDumps`)
+
+Run **Scan selected** first, review the reported file count and size, then choose **Clean selected** to delete only the selected locations. Locked files and symbolic links are skipped. Browser profiles, Recycle Bin, Windows Update files, and personal documents are not included.

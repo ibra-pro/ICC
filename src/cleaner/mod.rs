@@ -38,18 +38,60 @@ fn temp_root() -> Option<PathBuf> {
     Some(c)
 }
 
-pub fn scan_user_temp() -> CleanupReport {
+#[derive(Clone, Copy, Debug, Default)]
+pub struct CleanerSelection {
+    pub user_temp: bool,
+    pub shader_cache: bool,
+    pub crash_dumps: bool,
+}
+
+fn selected_roots(selection: CleanerSelection) -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if selection.user_temp {
+        if let Some(path) = temp_root() { roots.push(path); }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        if selection.shader_cache {
+            roots.push(local.join("D3DSCache"));
+        }
+        if selection.crash_dumps {
+            roots.push(local.join("CrashDumps"));
+        }
+    }
+    roots
+}
+
+pub fn scan_selected(selection: CleanerSelection) -> CleanupReport {
     let mut report = CleanupReport::default();
-    if let Some(root) = temp_root() { walk(&root, &mut report, false); }
-    else { report.errors = 1; }
+    let roots = selected_roots(selection);
+    if roots.is_empty() { report.errors = 1; return report; }
+    for root in roots {
+        if root.exists() {
+            // Only scan the explicitly allow-listed per-user cache directories.
+            walk(&root, &mut report, false);
+        }
+    }
     report
 }
 
-pub fn clean_user_temp() -> CleanupReport {
+pub fn clean_selected(selection: CleanerSelection) -> CleanupReport {
     let mut report = CleanupReport::default();
-    if let Some(root) = temp_root() { walk(&root, &mut report, true); }
-    else { report.errors = 1; }
+    let roots = selected_roots(selection);
+    if roots.is_empty() { report.errors = 1; return report; }
+    for root in roots {
+        if root.exists() {
+            walk(&root, &mut report, true);
+        }
+    }
     report
+}
+
+pub fn scan_user_temp() -> CleanupReport {
+    scan_selected(CleanerSelection { user_temp: true, ..Default::default() })
+}
+
+pub fn clean_user_temp() -> CleanupReport {
+    clean_selected(CleanerSelection { user_temp: true, ..Default::default() })
 }
 
 pub fn format_bytes(bytes: u64) -> String {
