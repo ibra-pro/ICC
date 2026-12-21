@@ -9,6 +9,7 @@ mod taskbar;
 mod speedtest;
 mod startup;
 mod titlebar;
+mod updater;
 
 use std::{thread, time::Duration};
 use monitoring::HardwareMonitor;
@@ -160,6 +161,73 @@ fn main() -> Result<(), slint::PlatformError> {
     let (saved_dark_mode, saved_language) = load_settings();
     ui.set_dark_mode(saved_dark_mode);
     ui.set_language(saved_language.into());
+    ui.set_current_version(env!("CARGO_PKG_VERSION").into());
+    ui.set_update_status(if ui.get_language().to_string() == "Arabic" { "لم يتم فحص التحديثات بعد.".into() } else { "Updates have not been checked yet.".into() });
+
+    // Manual update check. Network work runs off the UI thread.
+    ui.on_check_updates({
+        let weak = ui.as_weak();
+        move || {
+            let Some(current) = weak.upgrade() else { return; };
+            let arabic = current.get_language().to_string() == "Arabic";
+            current.set_update_status(if arabic { "جارٍ التحقق من وجود تحديثات...".into() } else { "Checking for updates...".into() });
+            current.set_update_available(false);
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-update-check".into()).spawn(move || {
+                let result = updater::check_latest();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        match result {
+                            Ok(Some(release)) => {
+                                let notes = if release.notes.trim().is_empty() { String::new() } else { format!("\n\n{}", release.notes.trim()) };
+                                ui.set_update_version(format!("v{}", release.version).into());
+                                ui.set_update_notes(notes.into());
+                                ui.set_update_url(release.download_url.into());
+                                ui.set_update_available(true);
+                                ui.set_update_status(if ui.get_language().to_string() == "Arabic" { format!("يتوفر تحديث جديد: v{}", release.version).into() } else { format!("Update available: v{}", release.version).into() });
+                            }
+                            Ok(None) => ui.set_update_status(if ui.get_language().to_string() == "Arabic" {
+                                "أنت تستخدم آخر تحديث رسمي للبرنامج.".into()
+                            } else {
+                                "You are using the latest official version of the app.".into()
+                            }),
+                            Err(error) if error == "NO_OFFICIAL_RELEASE" => ui.set_update_status(if ui.get_language().to_string() == "Arabic" {
+                                "أنت تستخدم آخر تحديث رسمي للبرنامج.".into()
+                            } else {
+                                "You are using the latest official version of the app.".into()
+                            }),
+                            Err(error) => ui.set_update_status(if ui.get_language().to_string() == "Arabic" { format!("تعذر التحقق: {error}").into() } else { format!("Update check failed: {error}").into() }),
+                        }
+                    }
+                });
+            });
+        }
+    });
+
+    ui.on_install_update({
+        let weak = ui.as_weak();
+        move || {
+            let Some(current) = weak.upgrade() else { return; };
+            let url = current.get_update_url().to_string();
+            if url.is_empty() { return; }
+            current.set_update_status(if current.get_language().to_string() == "Arabic" { "جارٍ تنزيل التحديث وتجهيزه...".into() } else { "Downloading and preparing update...".into() });
+            let weak = weak.clone();
+            let _ = thread::Builder::new().name("icc-update-download".into()).spawn(move || {
+                let result = updater::download_and_prepare(&url);
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = weak.upgrade() {
+                        match result {
+                            Ok(staged) => {
+                                ui.set_update_status(if ui.get_language().to_string() == "Arabic" { "تم تنزيل التحديث. جارٍ إعادة تشغيل ICC...".into() } else { "Update downloaded. Restarting ICC...".into() });
+                                let _ = updater::launch_installer(&staged);
+                            }
+                            Err(error) => ui.set_update_status(if ui.get_language().to_string() == "Arabic" { format!("فشل التحديث: {error}").into() } else { format!("Update failed: {error}").into() }),
+                        }
+                    }
+                });
+            });
+        }
+    });
 
     let weak = ui.as_weak();
     ui.on_navigate(move |page| {

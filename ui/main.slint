@@ -148,6 +148,14 @@ export component MainWindow inherits Window {
     callback refresh-startup();
     callback set-startup-enabled(string, string, bool);
     callback launch-at-login-changed(bool);
+    callback check-updates();
+    callback install-update();
+    in-out property <string> current-version: "1.0.0";
+    in-out property <string> update-status: "Updates have not been checked yet.";
+    in-out property <string> update-version: "";
+    in-out property <string> update-notes: "";
+    in-out property <string> update-url: "";
+    in-out property <bool> update-available: false;
     in-out property <bool> launch-at-login: false;
     callback begin-window-drag();
     callback minimize-window();
@@ -220,10 +228,11 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: 100%;
+            vertical-stretch: 1;
             background: window-bg;
 
         HorizontalLayout {
+            vertical-stretch: 1;
             spacing: 0px;
 
             Rectangle {
@@ -316,8 +325,17 @@ export component MainWindow inherits Window {
                         main-text: root.main-text; muted-text: root.muted-text;
                         clicked => { root.navigate("Settings"); }
                     }
+                    NavItem {
+                        caption: language == "Arabic" ? "حول البرنامج" : "About";
+                        icon-image: @image-url("../assets/icons/settings.svg");
+                        active-icon-image: @image-url("../assets/icons/settings-active.svg");
+                        selected: current-page == "About";
+                        selected-bg: nav-selected; accent: root.accent;
+                        main-text: root.main-text; muted-text: root.muted-text;
+                        clicked => { root.navigate("About"); }
+                    }
 
-                    Rectangle { height: 100%; background: #00000000; }
+                    Rectangle { vertical-stretch: 1; background: #00000000; }
 
                     Rectangle {
                         background: panel-bg;
@@ -337,9 +355,11 @@ export component MainWindow inherits Window {
             }
 
             Rectangle {
+                vertical-stretch: 1;
                 background: window-bg;
 
                 VerticalLayout {
+                    vertical-stretch: 1;
                     padding: 26px;
                     spacing: 18px;
 
@@ -507,22 +527,38 @@ export component MainWindow inherits Window {
                     if current-page == "Hardware" : VerticalLayout {
                         Rectangle {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
-                            border-color: root.ui-border-color; min-height: 300px;
+                            border-color: root.ui-border-color; height: 320px; clip: true;
                             VerticalLayout {
+                                alignment: start;
                                 padding: 22px; spacing: 12px;
                                 Text { text: (language == "Arabic" ? "مواصفات الجهاز" : "HARDWARE SPECIFICATIONS"); color: main-text; font-size: 17px; font-weight: 700; }
-                                Text { text: root.hardware-info; color: muted-text; font-size: 13px; wrap: word-wrap; }
+                                // Keep the specification text inside the card even when names wrap.
+                                ScrollView {
+                                    width: 100%; height: 220px;
+                                    VerticalLayout {
+                                        width: 100%; spacing: 0px;
+                                        Text { text: root.hardware-info; color: muted-text; font-size: 13px; wrap: word-wrap; }
+                                    }
+                                }
                             }
                         }
                     }
                     if current-page == "Devices" : VerticalLayout {
                         Rectangle {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
-                            border-color: root.ui-border-color; min-height: 300px;
+                            border-color: root.ui-border-color; height: 320px; clip: true;
                             VerticalLayout {
+                                alignment: start;
                                 padding: 22px; spacing: 12px;
                                 Text { text: (language == "Arabic" ? "الأجهزة اللاسلكية والبطارية" : "WIRELESS DEVICES & BATTERY"); color: main-text; font-size: 17px; font-weight: 700; }
-                                Text { text: root.devices-info; color: muted-text; font-size: 13px; wrap: word-wrap; }
+                                // A bounded list area scrolls internally when many devices are detected.
+                                ScrollView {
+                                    width: 100%; height: 190px;
+                                    VerticalLayout {
+                                        width: 100%; spacing: 0px;
+                                        Text { text: root.devices-info; color: muted-text; font-size: 13px; wrap: word-wrap; }
+                                    }
+                                }
                                 AppButton { label: (language == "Arabic" ? "تحديث الأجهزة" : "Refresh devices"); button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.navigate("Refresh Devices"); } }
                             }
                         }
@@ -530,8 +566,9 @@ export component MainWindow inherits Window {
                     if current-page == "Cleaner" : VerticalLayout {
                         Rectangle {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
-                            border-color: root.ui-border-color; min-height: 300px;
+                            border-color: root.ui-border-color; height: 300px;
                             VerticalLayout {
+                                alignment: start;
                                 padding: 22px; spacing: 12px;
                                 Text { text: (language == "Arabic" ? "تنظيف الملفات المؤقتة بأمان" : "SAFE TEMP CLEANER"); color: main-text; font-size: 17px; font-weight: 700; }
                                 Text { text: (language == "Arabic" ? "اختر الفئات التي تريد فحصها. لن يتم حذف أي شيء قبل الضغط على التنظيف." : "Select the categories to scan. Nothing is deleted until you press Clean."); color: muted-text; font-size: 12px; wrap: word-wrap; }
@@ -611,7 +648,11 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-                    if current-page == "Settings" : VerticalLayout {
+                    if current-page == "Settings" : ScrollView {
+                        width: 100%;
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        VerticalLayout {
                         Rectangle {
                             background: panel-bg;
                             border-radius: 12px;
@@ -642,12 +683,16 @@ export component MainWindow inherits Window {
                                 Text { text: language == "Arabic" ? "بدء التشغيل" : "STARTUP"; color: main-text; font-size: 14px; font-weight: 700; }
                                 AppButton { label: (root.launch-at-login ? "✓  " : "") + (language == "Arabic" ? "تشغيل ICC مع بدء Windows" : "Launch ICC when Windows starts"); button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.launch-at-login-changed(!root.launch-at-login); } }
                                 Text { text: language == "Arabic" ? "سيتم تشغيل ICC تلقائياً عند تسجيل الدخول إلى Windows." : "ICC will launch automatically when you sign in to Windows."; color: muted-text; font-size: 11px; wrap: word-wrap; }
-                                Text { text: language == "Arabic" ? "معلومات التطبيق" : "APP INFORMATION"; color: main-text; font-size: 14px; font-weight: 700; }
-                                AppButton { label: language == "Arabic" ? "حول ICC  →" : "About ICC  →"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.navigate("About"); } }
+                                Rectangle { height: 1px; background: root.ui-border-color; }
                             }
                         }
+                        }
                     }
-                    if current-page == "About" : VerticalLayout {
+                    if current-page == "About" : ScrollView {
+                        width: 100%;
+                        vertical-stretch: 1;
+                        min-height: 0px;
+                        VerticalLayout {
                         Rectangle {
                             background: panel-bg; border-radius: 12px; border-width: 1px;
                             border-color: root.ui-border-color; min-height: 300px;
@@ -657,14 +702,26 @@ export component MainWindow inherits Window {
                                 Text { text: "ICC — iBra Control Center"; color: accent; font-size: 16px; font-weight: 700; }
                                 Text { text: language == "Arabic" ? "أداة مساعدة خفيفة لنظام Windows لمراقبة أداء الجهاز وإدارة بعض مهامه اليومية." : "A lightweight Windows companion for monitoring your PC and managing everyday system tasks."; color: muted-text; font-size: 13px; wrap: word-wrap; }
                                 Rectangle { height: 1px; background: root.ui-border-color; }
+                                Text { text: language == "Arabic" ? "تحديثات التطبيق" : "APPLICATION UPDATES"; color: main-text; font-size: 14px; font-weight: 700; }
+                                Text { text: (language == "Arabic" ? "الإصدار الحالي: " : "Current version: ") + root.current-version; color: muted-text; font-size: 11px; }
+                                Text { text: root.update-status; color: root.update-available ? accent : muted-text; font-size: 12px; wrap: word-wrap; }
+                                if root.update-available : Text { text: (language == "Arabic" ? "الإصدار الجديد: " : "New version: ") + root.update-version + root.update-notes; color: muted-text; font-size: 11px; wrap: word-wrap; }
+                                HorizontalLayout {
+                                    spacing: 10px;
+                                    AppButton { label: language == "Arabic" ? "التحقق من التحديثات" : "Check for Updates"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.check-updates(); } }
+                                    if root.update-available : AppButton { label: language == "Arabic" ? "تنزيل وتثبيت" : "Download & Install"; button-bg: accent; button-fg: #07111f; button-border: accent; clicked => { root.install-update(); } }
+                                }
+                                Text { text: language == "Arabic" ? "أنت تستخدم آخر تحديث رسمي للبرنامج." : "You are using the latest official version of the app."; color: muted-text; font-size: 10px; wrap: word-wrap; }
+                                Text { text: language == "Arabic" ? "معلومات التطبيق" : "APP INFORMATION"; color: main-text; font-size: 14px; font-weight: 700; }
+                                Rectangle { height: 1px; background: root.ui-border-color; }
                                 Text { text: language == "Arabic" ? "المؤسس والمطوّر" : "CREATED BY"; color: muted-text; font-size: 10px; }
                                 Text { text: "Ibrahim"; color: main-text; font-size: 16px; font-weight: 700; }
                                 Text { text: language == "Arabic" ? "للاقتراحات، أو الإبلاغ عن مشكلة، أو طلب تعديل، تواصل معي عبر البريد الإلكتروني:" : "For suggestions, bug reports, or feature requests, contact me by email:"; color: muted-text; font-size: 12px; wrap: word-wrap; }
                                 Text { text: "ibra.icc.app@gmail.com"; color: accent; font-size: 14px; font-weight: 700; }
                                 Text { text: "Copyright © 2026 ICC"; color: muted-text; font-size: 10px; }
                                 Text { text: language == "Arabic" ? "المكونات الخارجية تخضع لتراخيصها الأصلية." : "Third-party components remain under their respective licenses."; color: muted-text; font-size: 10px; wrap: word-wrap; }
-                                AppButton { label: language == "Arabic" ? "العودة إلى الإعدادات" : "Back to Settings"; button-bg: root.dark-mode ? #1b2942 : #e5edf7; button-fg: root.main-text; button-border: root.ui-border-color; clicked => { root.navigate("Settings"); } }
                             }
+                        }
                         }
                     }
 
@@ -718,8 +775,6 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
-
-                    Rectangle { height: 100%; background: #00000000; }
 
                     HorizontalLayout {
                         Text { text: "ICC  ·  v0.2.0-dev"; color: muted-text; font-size: 10px; }
